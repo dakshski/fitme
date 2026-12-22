@@ -4,6 +4,7 @@ export type Muscle =
 
 export type Equipment =
   | 'barbell' | 'dumbbell' | 'cable' | 'machine' | 'bodyweight' | 'pullup_bar' | 'bench' | 'ez_bar' | 'band'
+  | 'smith' | 'kettlebell' | 'rings' | 'ball' | 'cardio' | 'other'
 
 export interface Exercise {
   id: string
@@ -22,6 +23,14 @@ export interface Exercise {
   bwFactor?: number
   /** Reps field holds seconds (planks, carries). */
   timed?: boolean
+  /** With `timed`: the reps field holds minutes, not seconds (cardio). */
+  minutes?: boolean
+  /** Missing means strength. Cardio and mobility never count as muscle sets, volume, records of strength or 1RM. */
+  kind?: 'cardio' | 'mobility'
+  /** Explosive lifts, where a 1RM estimated from reps means nothing. */
+  noMax?: boolean
+  /** Other names people search for. */
+  alt?: string
   link?: string
   custom?: boolean
   hidden?: boolean
@@ -79,6 +88,16 @@ export interface Profile {
   overrides: Partial<Targets>
   /** Calorie nudge applied from weight-trend reviews. */
   kcalAdjust: number
+  // Added later, so all optional: older installs and backups don't have them.
+  /** Extra kcal shown on top of the goal, so a missed snack still leaves a surplus. */
+  kcalBuffer?: number
+  /** Day the buffer last changed. Only later days say anything about how well it works. */
+  bufferSince?: string
+  /** Chosen kg a week, always positive. Missing means calculated from experience. */
+  weeklyPace?: number
+  proteinPerKg?: number
+  /** Exercise ids marked "I do this" and "Never suggest". */
+  picks?: string[]; skips?: string[]
   createdAt: number; updatedAt: number
 }
 
@@ -121,6 +140,12 @@ export interface MealPlanDay { date: string; meals: PlannedMeal[] }
 export interface MealPlan { id: string; days: MealPlanDay[]; budgetPerDay: number; notes: string[]; createdAt: number }
 export interface KV { key: string; value: unknown }
 
+export type HomeCard = 'food' | 'weight' | 'week' | 'coach' | 'recovery' | 'records' | 'stronger'
+/** Defaults for exercises added from now on. null keeps what the library recommends. */
+export interface LiftPrefs {
+  restCompound: number | null; restIsolation: number | null
+  repsCompound: [number, number] | null; repsIsolation: [number, number] | null
+}
 export interface Settings {
   activePlanId: string | null
   theme: 'dark' | 'light'
@@ -128,8 +153,11 @@ export interface Settings {
   increments: { barbell: number; dumbbell: number; machine: number; bodyweight: number }
   barKg: number
   lastExportAt: number | null
+  homeHidden: HomeCard[]
+  lifts: LiftPrefs
 }
 export const DEFAULT_SETTINGS: Settings = {
   activePlanId: null, theme: 'dark', sound: true, vibrate: true, keepAwake: true, autoTimer: true,
   increments: { barbell: 2.5, dumbbell: 2.5, machine: 5, bodyweight: 2.5 }, barKg: 20, lastExportAt: null,
+  homeHidden: [], lifts: { restCompound: null, restIsolation: null, repsCompound: null, repsIsolation: null },
 }

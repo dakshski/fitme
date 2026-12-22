@@ -101,6 +101,9 @@ export const Chip = ({ on, children, onClick, label }: { on?: boolean; children:
 export function Chips<T extends string>({ options, value, onChange }: { options: { id: T; label: string }[]; value: T[]; onChange: (v: T[]) => void }) {
   return <div className="flex flex-wrap gap-2">{options.map((o) => { const on = value.includes(o.id); return <Chip key={o.id} on={on} onClick={() => onChange(on ? value.filter((v) => v !== o.id) : [...value, o.id])}>{o.label}</Chip> })}</div>
 }
+/** A calculated value, or a control to set your own. */
+export const AutoOr = ({ auto, onAuto, onOwn, children }: { auto: boolean; onAuto: () => void; onOwn: () => void; children: ReactNode }) =>
+  <div className="flex flex-col gap-2"><div className="flex gap-2"><Chip on={auto} onClick={onAuto}>Auto</Chip><Chip on={!auto} onClick={() => { if (auto) onOwn() }}>Set my own</Chip></div>{!auto && children}</div>
 export const Toggle = ({ on, onChange, label, sub }: { on: boolean; onChange: (b: boolean) => void; label: string; sub?: string }) => (
   <button role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex min-h-14 w-full items-center gap-3 py-2 text-left">
     <span className="flex-1"><span className="font-medium">{label}</span>{sub && <span className="block text-sm text-ink2">{sub}</span>}</span>

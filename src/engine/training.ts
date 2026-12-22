@@ -2,6 +2,8 @@ import type { Exercise, Muscle, Plan, PlanDay, PlanItem, SetEntry, Settings, Wor
 import { addDays, clamp, daysBetween, kg as fkg, mean, round, sum, uid, weekStart, weekday } from '../util'
 
 export type ExMap = Map<string, Exercise>
+/** What the reps field of a set holds. */
+export const unitOf = (ex?: Pick<Exercise, 'timed' | 'minutes'>) => (!ex?.timed ? 'reps' : ex.minutes ? 'min' : 'sec')
 export const finished = (w: Workout) => w.status === 'completed' || w.status === 'partial'
 export const workSets = (we: WorkoutExercise) => we.sets.filter((s) => s.done && !s.skipped && s.kind === 'work' && s.reps > 0)
 export const load = (ex: Exercise | undefined, s: Pick<SetEntry, 'kg'>, bw: number | null) => s.kg + (ex?.bwFactor ? ex.bwFactor * (bw ?? 0) : 0)
@@ -10,7 +12,7 @@ export const epley = (w: number, reps: number) => (reps <= 1 ? w : w * (1 + reps
 export const e1rm = (w: number, reps: number): number | null => (w > 0 && reps >= 1 && reps <= 12 ? round(epley(w, reps), 1) : null)
 
 export const exerciseVolume = (we: WorkoutExercise, ex: Exercise | undefined, bw: number | null) =>
-  ex?.timed ? 0 : sum(workSets(we).map((s) => load(ex, s, bw) * s.reps))
+  ex?.timed || ex?.kind ? 0 : sum(workSets(we).map((s) => load(ex, s, bw) * s.reps))
 export const workoutVolume = (w: Workout, exs: ExMap) => round(sum(w.exercises.map((e) => exerciseVolume(e, exs.get(e.exerciseId), w.bodyweight))))
 export const workoutSets = (w: Workout) => sum(w.exercises.map((e) => workSets(e).length))
 export const durationSec = (w: Workout, now = Date.now()) =>
@@ -32,7 +34,7 @@ export function exerciseHistory(id: string, workouts: Workout[], ex: Exercise | 
       out.push({
         workoutId: w.id, date: w.date, startedAt: w.startedAt, sets, topKg: Math.max(...sets.map((s) => s.kg)),
         bestReps: Math.max(...sets.map((s) => s.reps)),
-        e1rm: ex?.timed || !es.length ? null : Math.max(...es),
+        e1rm: ex?.timed || ex?.noMax || ex?.kind || !es.length ? null : Math.max(...es),
         score: round(Math.max(...sets.map((s) => (ex?.timed ? s.reps : (epley(load(ex, s, w.bodyweight), s.reps) || s.reps)))), 1),
         volume: round(exerciseVolume(we, ex, w.bodyweight)), formOk: we.formOk !== false, notes: we.notes,
       })
@@ -48,8 +50,9 @@ export function personalRecords(workouts: Workout[], exs: ExMap): PR[] {
     for (const we of w.exercises) {
       const sets = workSets(we); if (!sets.length) continue
       const ex = exs.get(we.exerciseId), b = best.get(we.exerciseId)
+      if (ex?.kind === 'mobility') continue
       const top = Math.max(...sets.map((s) => s.kg)), reps = Math.max(...sets.map((s) => s.reps))
-      const e = ex?.timed ? 0 : Math.max(0, ...sets.map((s) => e1rm(load(ex, s, w.bodyweight), s.reps) ?? 0))
+      const e = ex?.timed || ex?.noMax || ex?.kind ? 0 : Math.max(0, ...sets.map((s) => e1rm(load(ex, s, w.bodyweight), s.reps) ?? 0))
       const base = { exerciseId: we.exerciseId, name: ex?.name ?? we.name, date: w.date, workoutId: w.id }
       if (b) {
         if (top > b.kg) out.push({ ...base, type: 'weight', value: top, prev: b.kg })
@@ -61,8 +64,8 @@ export function personalRecords(workouts: Workout[], exs: ExMap): PR[] {
   }
   return out.reverse()
 }
-export const prText = (p: PR, timed?: boolean) =>
-  p.type === 'weight' ? `${fkg(p.value)} kg, up from ${fkg(p.prev)} kg` : p.type === 'e1rm' ? `${fkg(p.value)} kg est. 1RM, up from ${fkg(p.prev)}` : `${p.value} ${timed ? 'sec' : 'reps'}, up from ${p.prev}`
+export const prText = (p: PR, ex?: Pick<Exercise, 'timed' | 'minutes'>) =>
+  p.type === 'weight' ? `${fkg(p.value)} kg, up from ${fkg(p.prev)} kg` : p.type === 'e1rm' ? `${fkg(p.value)} kg est. 1RM, up from ${fkg(p.prev)}` : `${p.value} ${unitOf(ex)}, up from ${p.prev}`
 
 export type SuggestionKind = 'start' | 'increase' | 'add_reps' | 'repeat' | 'reduce' | 'deload'
 export interface Suggestion { kind: SuggestionKind; title: string; why: string; sets: { kg: number; reps: number }[]; increment: number }
@@ -70,17 +73,24 @@ type Target = Pick<PlanItem, 'sets' | 'repMin' | 'repMax'>
 
 export function incrementFor(ex: Exercise, inc: Settings['increments'], currentKg: number): number {
   const eq = ex.equipment
-  const base = eq.includes('barbell') || eq.includes('ez_bar') ? inc.barbell : eq.includes('dumbbell') ? inc.dumbbell
+  const base = eq.includes('barbell') || eq.includes('ez_bar') || eq.includes('smith') ? inc.barbell : eq.includes('dumbbell') || eq.includes('kettlebell') ? inc.dumbbell
     : eq.includes('machine') || eq.includes('cable') ? inc.machine : inc.bodyweight
-  const bigLower = ex.category === 'compound' && eq.includes('barbell') && (['quads', 'hamstrings', 'glutes'].includes(ex.muscle) || ex.id === 'deadlift')
+  const bigLower = ex.category === 'compound' && (eq.includes('barbell') || eq.includes('smith')) && (['quads', 'hamstrings', 'glutes'].includes(ex.muscle) || ex.id === 'deadlift')
   return bigLower && currentKg >= 40 ? base * 2 : base
 }
 
 /** Double progression: earn every rep in the range with form and reserve, then add the smallest useful load. */
 export function suggest(ex: Exercise, target: Target, hist: Session[], inc: Settings['increments'], ctx: { today: string; readiness?: number | null } ): Suggestion {
-  const unit = ex.timed ? 'sec' : 'reps'
+  const unit = unitOf(ex)
   const fill = (kg: number, reps: number) => Array.from({ length: target.sets }, () => ({ kg, reps }))
   const last = hist[hist.length - 1]
+  // Cardio and stretching have no weight to progress, so just show last time.
+  if (ex.kind) {
+    const range = `${target.repMin}-${target.repMax} ${unit}`
+    return { kind: last ? 'repeat' : 'start', increment: 0, title: last ? `Last time: ${last.sets.map((s) => s.reps).join(', ')} ${unit}` : `Aim for ${range}`,
+      why: ex.kind === 'cardio' ? `${last ? `Aim for ${range}. ` : ''}Add a little time before you go faster.` : `${last ? `Aim for ${range}. ` : ''}Ease into it and keep breathing. It should never hurt.`,
+      sets: Array.from({ length: target.sets }, (_, i) => ({ kg: 0, reps: last ? last.sets[Math.min(i, last.sets.length - 1)].reps : target.repMin })) }
+  }
   if (!last) return {
     kind: 'start', title: ex.bwFactor || ex.timed ? `Aim for ${target.repMin}-${target.repMax} ${unit}` : 'Find your starting weight', increment: 0,
     why: ex.bwFactor || ex.timed ? 'First time logging this. Stop with 1-2 reps left.' : `Work up until ${target.repMin}-${target.repMax} reps leaves about 2 in reserve.`,
@@ -148,7 +158,7 @@ export function weeklyMuscleSets(workouts: Workout[], exs: ExMap, week: string):
     if (!finished(w) || w.date < week || w.date >= end) continue
     for (const we of w.exercises) {
       const ex = exs.get(we.exerciseId), n = workSets(we).length
-      if (!ex || !n) continue
+      if (!ex || ex.kind || !n) continue
       add(ex.muscle, n, true, w.date); for (const s of ex.secondary) add(s, n * 0.5, false, w.date)
     }
   }
@@ -186,15 +196,17 @@ export function weekStreak(workouts: Workout[], today: string, perWeek: number):
 export const planDayFor = (plan: Plan | null | undefined, date: string): PlanDay | null =>
   plan?.days.find((d) => d.id === plan.schedule[weekday(date)]) ?? null
 
+export type TrendKind = 'time' | 'reps' | 'weight' | 'e1rm' | 'score'
 /** One measure per exercise, so every screen quotes the same numbers. A 1RM is only claimed when every session has a 1-12 rep set. */
-export function strengthTrend(h: Session[], ex: Exercise): { sessions: Session[]; values: number[]; label: string; unit: string; kind: 'time' | 'reps' | 'e1rm' | 'score' } {
-  if (ex.timed) return { sessions: h, values: h.map((s) => s.bestReps), label: 'Longest set (sec)', unit: 'sec', kind: 'time' }
-  const loaded = h.filter((s) => s.volume > 0)
+export function strengthTrend(h: Session[], ex: Exercise): { sessions: Session[]; values: number[]; label: string; unit: string; kind: TrendKind } {
+  if (ex.timed) return { sessions: h, values: h.map((s) => s.bestReps), label: `Longest set (${unitOf(ex)})`, unit: unitOf(ex), kind: 'time' }
+  if (ex.noMax && h.some((s) => s.topKg > 0)) { const w = h.filter((s) => s.topKg > 0); return { sessions: w, values: w.map((s) => s.topKg), label: 'Heaviest set (kg)', unit: 'kg', kind: 'weight' } }
+  const loaded = ex.noMax ? [] : h.filter((s) => s.volume > 0)
   if (!loaded.length) return { sessions: h, values: h.map((s) => s.bestReps), label: 'Best set (reps)', unit: 'reps', kind: 'reps' }
   if (loaded.every((s) => s.e1rm !== null)) return { sessions: loaded, values: loaded.map((s) => s.e1rm!), label: 'Estimated 1RM (kg)', unit: 'kg est. 1RM', kind: 'e1rm' }
   return { sessions: loaded, values: loaded.map((s) => s.score), label: 'Strength score', unit: 'strength score', kind: 'score' }
 }
-export const trendNote = (k: 'time' | 'reps' | 'e1rm' | 'score') => k === 'e1rm' ? 'Estimated with the Epley formula from sets of 1-12 reps. Not a tested max.'
+export const trendNote = (k: TrendKind) => k === 'e1rm' ? 'Estimated with the Epley formula from sets of 1-12 reps. Not a tested max.'
   : k === 'score' ? 'Combines weight and reps with the Epley formula. Some sets went above 12 reps, too many to estimate a 1RM from.' : ''
 
 export interface Progress { exerciseId: string; name: string; from: number; to: number; pct: number; sessions: number; unit: string }
@@ -202,7 +214,7 @@ export function strengthProgress(workouts: Workout[], exs: ExMap, since: string)
   const ids = new Set(workouts.filter((w) => finished(w) && w.date >= since).flatMap((w) => w.exercises.map((e) => e.exerciseId)))
   const out: Progress[] = []
   for (const id of ids) {
-    const ex = exs.get(id); if (!ex) continue
+    const ex = exs.get(id); if (!ex || ex.kind) continue
     const h = exerciseHistory(id, workouts, ex).filter((s) => s.date >= since)
     if (h.length < 2) continue
     const { values, unit } = strengthTrend(h, ex)
@@ -212,6 +224,9 @@ export function strengthProgress(workouts: Workout[], exs: ExMap, since: string)
   }
   return out.sort((a, b) => b.pct - a.pct)
 }
+
+/** Rough length of a planned day. A set takes about 45 seconds, cardio takes its own time. */
+export const dayMinutes = (items: PlanItem[], exs: ExMap) => Math.round(sum(items.map((i) => i.sets * (i.restSec + (exs.get(i.exerciseId)?.minutes ? i.repMin * 60 : 45)))) / 60)
 
 export const newSet = (kg: number, reps: number, kind: SetEntry['kind'] = 'work'): SetEntry =>
   ({ id: uid(), kg, reps, rir: null, rpe: null, kind, done: false, restSec: null, doneAt: null })

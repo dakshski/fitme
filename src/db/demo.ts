@@ -21,7 +21,7 @@ export async function loadDemo(a: { profile: Profile; plan: Plan; targets: Targe
       w.exercises = day.items.flatMap((it) => {
         const ex = a.exs.get(it.exerciseId); if (!ex) return []
         const h = exerciseHistory(ex.id, workouts, ex), s = suggest(ex, it, h, a.settings.increments, { today: date })
-        const we = buildWorkoutExercise(ex, it, s), first = ex.bwFactor || ex.timed ? 0 : ex.category === 'compound' ? (ex.equipment.includes('dumbbell') ? 12.5 : 35) : ex.equipment.includes('dumbbell') ? 7.5 : 20
+        const we = buildWorkoutExercise(ex, it, s), first = ex.bwFactor || ex.timed || ex.kind ? 0 : ex.category === 'compound' ? (ex.equipment.includes('dumbbell') ? 12.5 : 35) : ex.equipment.includes('dumbbell') ? 7.5 : 20
         we.sets = we.sets.map((x, n) => { t += 150000; return { ...x, kg: h.length ? x.kg : first, reps: Math.max(1, (h.length ? x.reps : it.repMin + 1) - (n > 1 && rnd() > 0.7 ? 1 : 0) + (rnd() > 0.55 ? 1 : 0)), rir: 2, rpe: 8, done: true, restSec: it.restSec, doneAt: t } })
         return [we]
       })

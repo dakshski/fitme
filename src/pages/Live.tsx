@@ -3,7 +3,7 @@ import { Check, ChevronDown, Info, MoreHorizontal, Pause, Play, Plus, Timer, Tre
 import { db } from '../db/db'
 import type { Exercise, SetEntry, Settings, Workout, WorkoutExercise } from '../db/types'
 import { useData } from '../store'
-import { buildWorkoutExercise, durationSec, e1rm, exerciseHistory, exerciseVolume, incrementFor, load, newSet, suggest, workoutVolume, workSets, type Session } from '../engine/training'
+import { buildWorkoutExercise, durationSec, e1rm, exerciseHistory, exerciseVolume, incrementFor, load, newSet, suggest, unitOf, workoutVolume, workSets, type Session } from '../engine/training'
 import { itemFor } from '../data/splits'
 import { clock, kg, num, plural, relDay, round } from '../util'
 import { back, go } from '../router'
@@ -66,7 +66,7 @@ export function PlateGuide({ total, bar }: { total: number; bar: number }) {
   return <div className="flex h-11 items-center justify-center gap-[3px]" role="img" aria-label={out.length ? `Each side: ${out.map((p) => p[0]).join(', ')} kg` : 'Empty bar'}><span className="h-2 w-8 rounded-l bg-ink3" />{out.map((p, i) => <span key={i} className="num grid w-6 place-items-center rounded-[4px] text-[11px] leading-none" style={{ background: p[1], height: p[2], color: p[3] }}>{p[2] > 20 ? p[0] : ''}</span>)}<span className="h-2 w-3 rounded-r bg-ink3" /><span className="ml-2 text-sm text-ink2">{out.length ? `${out.map((p) => p[0]).join(' + ')} each side` : 'empty bar'}{left > 0 ? `, ${kg(left)} kg short` : ''}</span></div>
 }
 
-const fmtSet = (s: Pick<SetEntry, 'kg' | 'reps'>, ex?: Exercise) => (ex?.timed ? `${s.kg ? `${kg(s.kg)} kg, ` : ''}${s.reps} sec` : s.kg || !ex?.bwFactor ? `${kg(s.kg)} × ${s.reps}` : `${s.reps} reps`)
+const fmtSet = (s: Pick<SetEntry, 'kg' | 'reps'>, ex?: Exercise) => (ex?.timed ? `${s.kg ? `${kg(s.kg)} kg, ` : ''}${s.reps} ${unitOf(ex)}` : s.kg || !(ex?.bwFactor || ex?.kind) ? `${kg(s.kg)} × ${s.reps}` : `${s.reps} reps`)
 function delta(s: SetEntry, p?: SetEntry): { t: string; up: boolean } | null {
   if (!p || !s.done) return null
   const k = round(s.kg - p.kg, 2), r = s.reps - p.reps
@@ -85,7 +85,7 @@ export default function Live() {
 }
 
 function Session0({ initial }: { initial: Workout }) {
-  const { settings, exs, workouts, today, profile } = useData()
+  const { settings, exs, workouts, today } = useData()
   const [w, setW] = useState(initial), [ei, setEi] = useState(() => Math.max(0, initial.exercises.findIndex((e) => !e.skipped && e.sets.some((s) => !s.done && !s.skipped)))), [sel, setSel] = useState<string | null>(null)
   const [sheet, setSheet] = useState<null | 'add' | 'menu' | 'swap' | 'info' | 'set' | 'finish' | 'discard'>(null), [rest, setRest] = useRest(settings)
   useWakeLock(settings.keepAwake && w.status === 'active')
@@ -107,7 +107,7 @@ function Session0({ initial }: { initial: Workout }) {
 
   const log = () => {
     if (!we || !cur) return
-    if (cur.reps < 1) { toast(ex?.timed ? 'Enter the seconds first' : 'Enter your reps first'); return }
+    if (cur.reps < 1) { toast(ex?.timed ? `Enter the ${ex.minutes ? 'minutes' : 'seconds'} first` : 'Enter your reps first'); return }
     const now = Date.now()
     if (cur.done) { patchSet(cur.id, {}); setSel(null); toast('Set updated'); return }
     const prevDone = Math.max(0, ...w.exercises.flatMap((e) => e.sets.map((s) => s.doneAt ?? 0))), gap = prevDone ? Math.round((now - prevDone) / 1000) : 0
@@ -118,8 +118,8 @@ function Session0({ initial }: { initial: Workout }) {
   /** A new weight carries over to the remaining sets that were planned at the old one. */
   const setKg = (v: number) => { if (!cur) return; const old = cur.kg, id = cur.id; patchEx((e) => { const i = e.sets.findIndex((s) => s.id === id); return { ...e, sets: e.sets.map((s, n) => (n === i || (n > i && !cur.done && !s.done && s.kind === cur.kind && s.kg === old) ? { ...s, kg: v } : s)) } }) }
   const addSet = (kind: SetEntry['kind']) => patchEx((e) => { const l = e.sets.filter((s) => s.kind === 'work').at(-1); const s = kind === 'warmup' ? newSet(round((l?.kg ?? 0) * 0.5 / 2.5) * 2.5, 8, 'warmup') : newSet(l?.kg ?? 0, l?.reps ?? e.target.repMin); const at = kind === 'warmup' ? e.sets.findIndex((x) => x.kind === 'work' || !x.done) : e.sets.length; const sets = [...e.sets]; sets.splice(at < 0 ? 0 : at, 0, s); return { ...e, sets } })
-  const addExercise = (e: Exercise) => { const it = itemFor(e), n = buildWorkoutExercise(e, it, suggest(e, it, exerciseHistory(e.id, workouts, e), settings.increments, { today, readiness: w.readiness?.score })); setW((o) => ({ ...o, exercises: [...o.exercises, n] })); setEi(w.exercises.length); setSel(null); setSheet(null) }
-  const swap = (e: Exercise) => { if (!we) return; const it = { ...itemFor(e), sets: we.target.sets }, n = buildWorkoutExercise(e, it, suggest(e, it, exerciseHistory(e.id, workouts, e), settings.increments, { today, readiness: w.readiness?.score })), kept = workSets(we).length > 0; setW((o) => ({ ...o, exercises: o.exercises.flatMap((x) => (x.id === we.id ? (kept ? [{ ...x, sets: x.sets.filter((s) => s.done) }, n] : [n]) : [x])) })); if (kept) setEi(ei + 1); setSel(null); setSheet(null); toast(`Swapped to ${e.name}`) }
+  const addExercise = (e: Exercise) => { const it = itemFor(e, e.sets, settings.lifts), n = buildWorkoutExercise(e, it, suggest(e, it, exerciseHistory(e.id, workouts, e), settings.increments, { today, readiness: w.readiness?.score })); setW((o) => ({ ...o, exercises: [...o.exercises, n] })); setEi(w.exercises.length); setSel(null); setSheet(null) }
+  const swap = (e: Exercise) => { if (!we) return; const it = itemFor(e, e.kind ? e.sets : we.target.sets, settings.lifts), n = buildWorkoutExercise(e, it, suggest(e, it, exerciseHistory(e.id, workouts, e), settings.increments, { today, readiness: w.readiness?.score })), kept = workSets(we).length > 0; setW((o) => ({ ...o, exercises: o.exercises.flatMap((x) => (x.id === we.id ? (kept ? [{ ...x, sets: x.sets.filter((s) => s.done) }, n] : [n]) : [x])) })); if (kept) setEi(ei + 1); setSel(null); setSheet(null); toast(`Swapped to ${e.name}`) }
   const pause = () => setW((o) => ({ ...o, status: 'paused', pausedAt: Date.now() }))
   const resume = () => setW((o) => ({ ...o, status: 'active', pausedMs: o.pausedMs + (o.pausedAt ? Date.now() - o.pausedAt : 0), pausedAt: null }))
   const finish = async () => { closed.current = true; setRest(null); const c = await finishWorkout(w); go(`/history/${c.id}?new`, true) }
@@ -127,7 +127,7 @@ function Session0({ initial }: { initial: Workout }) {
 
   const done = w.exercises.reduce((a, e) => a + workSets(e).length, 0), planned = w.exercises.reduce((a, e) => a + e.sets.filter((s) => s.kind === 'work').length, 0)
   const nextI = w.exercises.findIndex((e, i) => i !== ei && !e.skipped && e.sets.some((s) => !s.done && !s.skipped)), vol = we ? round(exerciseVolume(we, ex, w.bodyweight)) : 0
-  const step = ex ? Math.min(incrementFor(ex, settings.increments, 0), ex.equipment.includes('machine') || ex.equipment.includes('cable') ? 5 : 2.5) : 2.5, est = ex && cur && !ex.timed ? e1rm(load(ex, cur, w.bodyweight), cur.reps) : null
+  const step = ex ? Math.min(incrementFor(ex, settings.increments, 0), ex.equipment.includes('machine') || ex.equipment.includes('cable') ? 5 : 2.5) : 2.5, est = ex && cur && !ex.timed && !ex.noMax && !ex.kind ? e1rm(load(ex, cur, w.bodyweight), cur.reps) : null
 
   return <div className="mx-auto flex h-dvh max-w-xl flex-col">
     <header className="flex items-center gap-1 border-b border-line px-2 pt-[max(env(safe-area-inset-top),0.25rem)] pb-1"><IconBtn icon={ChevronDown} label="Minimise workout" onClick={() => back('/workout')} />
@@ -137,14 +137,14 @@ function Session0({ initial }: { initial: Workout }) {
 
     {!we ? <div className="flex-1 p-4"><Empty title="No exercises yet" text="Add the first exercise and start logging." action={<Btn variant="primary" icon={Plus} onClick={() => setSheet('add')}>Add exercise</Btn>} /></div> : <>
       <div id="live-scroll" className="flex-1 overflow-y-auto px-4 pb-4">
-        <div className="flex items-start gap-1"><div className="min-w-0 flex-1 py-1"><h1 className="num text-[1.625rem] leading-tight">{we.name}</h1><p className="text-sm text-ink2">{we.target.sets} × {we.target.repMin}-{we.target.repMax} {ex?.timed ? 'sec' : 'reps'}, leave {we.target.rir} in reserve</p></div>{ex && <IconBtn icon={Info} label="How to do it" onClick={() => setSheet('info')} />}<IconBtn icon={MoreHorizontal} label="Exercise options" onClick={() => setSheet('menu')} /></div>
+        <div className="flex items-start gap-1"><div className="min-w-0 flex-1 py-1"><h1 className="num text-[1.625rem] leading-tight">{we.name}</h1><p className="text-sm text-ink2">{we.target.sets} × {we.target.repMin}-{we.target.repMax} {unitOf(ex)}{!ex?.kind && `, leave ${we.target.rir} in reserve`}</p></div>{ex && <IconBtn icon={Info} label="How to do it" onClick={() => setSheet('info')} />}<IconBtn icon={MoreHorizontal} label="Exercise options" onClick={() => setSheet('menu')} /></div>
         {sug && <div className={cx('mt-2 flex gap-3 rounded-xl p-3', sug.kind === 'increase' ? 'bg-accent-soft' : 'bg-surface')}><TrendingUp size={20} className="mt-0.5 shrink-0 text-accent-text" aria-hidden /><div><p className="font-semibold">{sug.title}</p><p className="text-sm text-ink2">{sug.why}</p></div></div>}
         <div className="mt-4 mb-1 flex text-sm text-ink3"><span className="w-10">Set</span><span className="flex-1">Today</span><span>{last ? `Last (${relDay(last.date, today).toLowerCase()})` : 'Last'}</span></div>
         <div className="flex flex-col gap-1.5">{we.sets.map((s, i) => { const p = prevFor(s), d = delta(s, p), on = s.id === cur?.id; return <button key={s.id} onClick={() => setSel(s.id)} aria-current={on} className={cx('flex min-h-13 w-full items-center rounded-xl px-3 text-left', on ? 'bg-raised ring-2 ring-accent ring-inset' : 'bg-surface')}>
           <span className="w-8 shrink-0">{s.done ? <span className="grid size-6 place-items-center rounded-full bg-accent text-on-accent"><Check size={15} aria-label="Logged" /></span> : <span className="num text-lg text-ink2">{s.kind === 'warmup' ? 'W' : we.sets.slice(0, i + 1).filter((x) => x.kind === 'work').length}</span>}</span>
           <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2"><span className={cx('num text-xl', !s.done && 'text-ink2')}>{s.skipped ? 'Skipped' : fmtSet(s, ex)}</span>{s.rir !== null && s.done && <span className="text-sm text-ink3">RIR {s.rir}</span>}{d && <span className={cx('text-sm font-semibold', d.up ? 'text-good' : 'text-ink3')}>{d.t}</span>}</span><span className="text-sm text-ink3 tabular-nums">{p ? fmtSet(p, ex) : '–'}</span></button> })}</div>
         <div className="mt-2 flex gap-2"><Btn size="sm" icon={Plus} onClick={() => addSet('work')}>Set</Btn><Btn size="sm" icon={Plus} onClick={() => addSet('warmup')}>Warm-up</Btn></div>
-        {!ex?.timed && <p className="mt-3 text-sm text-ink2">Volume {num(vol)} kg{last ? `, last time ${num(last.volume)} kg` : ''}</p>}
+        {!ex?.timed && !ex?.kind && <p className="mt-3 text-sm text-ink2">Volume {num(vol)} kg{last ? `, last time ${num(last.volume)} kg` : ''}</p>}
         {we.notes && <p className="mt-2 rounded-xl bg-surface p-3 text-sm">{we.notes}</p>}{last?.notes && <p className="mt-2 text-sm text-ink3">Last note: {last.notes}</p>}
       </div>
       <div className="flex flex-col gap-2.5 rounded-t-3xl bg-surface px-4 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
@@ -152,14 +152,14 @@ function Session0({ initial }: { initial: Workout }) {
         {w.status === 'paused' ? <Btn size="lg" full variant="primary" icon={Play} onClick={resume}>Resume workout</Btn>
         : !cur ? <><p className="text-center text-ink2">All sets logged</p>{nextI >= 0 ? <Btn size="lg" full variant="primary" onClick={() => jump(nextI)}><span className="truncate">Next: {w.exercises[nextI].name}</span></Btn> : <Btn size="lg" full variant="primary" onClick={() => setSheet('finish')}>Finish workout</Btn>}</>
         : <>{ex?.equipment.includes('barbell') && cur.kg > 0 && <PlateGuide total={cur.kg} bar={settings.barKg} />}
-          <div className="grid grid-cols-[1.35fr_1fr] gap-2"><Stepper big label={ex?.bwFactor ? 'Added weight in kg' : 'Weight in kg'} unit={ex?.bwFactor ? 'kg added' : ex?.equipment.includes('dumbbell') ? 'kg each' : 'kg'} value={cur.kg} step={step} max={1000} onChange={setKg} /><Stepper big dp={0} label={ex?.timed ? 'Seconds' : 'Reps'} unit={ex?.timed ? 'seconds' : 'reps'} step={ex?.timed ? 5 : 1} value={cur.reps} max={999} onChange={(v) => patchSet(cur.id, { reps: v })} /></div>
-          {cur.kind === 'work' && <div role="radiogroup" aria-label="Reps in reserve" className="flex items-center gap-1.5"><span className="w-14 shrink-0 text-xs leading-tight text-ink2">Reps in reserve</span>{[0, 1, 2, 3, 4].map((n) => <button key={n} role="radio" aria-checked={cur.rir === n} aria-label={`${n} in reserve, RPE ${10 - n}`} onClick={() => patchSet(cur.id, cur.rir === n ? { rir: null, rpe: null } : { rir: n, rpe: 10 - n })} className={cx('num h-11 flex-1 rounded-xl text-lg', cur.rir === n ? 'bg-ink text-bg' : 'bg-raised')}>{n}{n === 4 && '+'}</button>)}</div>}
+          <div className={cx('grid gap-2', !ex?.kind && 'grid-cols-[1.35fr_1fr]')}>{!ex?.kind && <Stepper big label={ex?.bwFactor ? 'Added weight in kg' : 'Weight in kg'} unit={ex?.bwFactor ? 'kg added' : ex?.equipment.includes('dumbbell') ? 'kg each' : 'kg'} value={cur.kg} step={step} max={1000} onChange={setKg} />}<Stepper big dp={0} label={ex?.minutes ? 'Minutes' : ex?.timed ? 'Seconds' : 'Reps'} unit={ex?.minutes ? 'minutes' : ex?.timed ? 'seconds' : 'reps'} step={ex?.timed && !ex.minutes ? 5 : 1} value={cur.reps} max={999} onChange={(v) => patchSet(cur.id, { reps: v })} /></div>
+          {cur.kind === 'work' && !ex?.kind && <div role="radiogroup" aria-label="Reps in reserve" className="flex items-center gap-1.5"><span className="w-14 shrink-0 text-xs leading-tight text-ink2">Reps in reserve</span>{[0, 1, 2, 3, 4].map((n) => <button key={n} role="radio" aria-checked={cur.rir === n} aria-label={`${n} in reserve, RPE ${10 - n}`} onClick={() => patchSet(cur.id, cur.rir === n ? { rir: null, rpe: null } : { rir: n, rpe: 10 - n })} className={cx('num h-11 flex-1 rounded-xl text-lg', cur.rir === n ? 'bg-ink text-bg' : 'bg-raised')}>{n}{n === 4 && '+'}</button>)}</div>}
           <div className="flex gap-2"><Btn size="lg" full variant="primary" icon={Check} onClick={log}>{cur.done ? 'Update set' : cur.kind === 'warmup' ? 'Log warm-up' : `Log set ${we.sets.filter((s) => s.kind === 'work').indexOf(cur) + 1}`}</Btn><Btn size="lg" aria-label="Set options" onClick={() => setSheet('set')}><MoreHorizontal size={22} /></Btn></div>{est && <p className="-mt-1 text-center text-xs text-ink3">About {kg(est)} kg estimated 1RM</p>}</>}
       </div></>}
 
     {sheet === 'add' && <ExercisePicker onClose={() => setSheet(null)} onPick={addExercise} />}
     {sheet === 'info' && ex && <Sheet title={ex.name} onClose={() => setSheet(null)}><HowTo ex={ex} /></Sheet>}
-    {sheet === 'swap' && we && <SwapList exerciseId={we.exerciseId} exclude={w.exercises.map((e) => e.exerciseId)} profileEquip={profile.equipment} onClose={() => setSheet(null)} onPick={swap} />}
+    {sheet === 'swap' && we && <SwapList exerciseId={we.exerciseId} exclude={w.exercises.map((e) => e.exerciseId)} onClose={() => setSheet(null)} onPick={swap} />}
     {sheet === 'menu' && we && <Sheet title={we.name} onClose={() => setSheet(null)}><div className="flex flex-col gap-5"><Field label="Notes"><textarea rows={2} className={`${inputCls} h-auto py-3`} value={we.notes} placeholder="Grip, seat height, how it felt" onChange={(e) => patchEx((x) => ({ ...x, notes: e.target.value }))} /></Field>
       <Group label="How was your form?" hint="If form broke down, the app won't suggest more weight."><Seg label="Form" value={we.formOk ? 'ok' : 'bad'} onChange={(v) => patchEx((x) => ({ ...x, formOk: v === 'ok' }))} options={[{ id: 'ok', label: 'Clean' }, { id: 'bad', label: 'Broke down' }]} /></Group>
       <Group label="Rest between sets (sec)"><Stepper label="Rest seconds" dp={0} step={15} max={600} value={we.target.restSec} onChange={(restSec) => patchEx((x) => ({ ...x, target: { ...x.target, restSec } }))} /></Group>

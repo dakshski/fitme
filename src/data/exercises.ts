@@ -1,4 +1,5 @@
 import type { Equipment, Exercise, Muscle } from '../db/types'
+import { CARDIO, MOBILITY, STRENGTH } from './exercises-more'
 
 export const MUSCLES: { id: Muscle; label: string }[] = [
   { id: 'chest', label: 'Chest' }, { id: 'back', label: 'Back' }, { id: 'shoulders', label: 'Shoulders' },
@@ -12,6 +13,8 @@ export const EQUIPMENT: { id: Equipment; label: string }[] = [
   { id: 'barbell', label: 'Barbell' }, { id: 'dumbbell', label: 'Dumbbells' }, { id: 'bench', label: 'Bench' },
   { id: 'machine', label: 'Machines' }, { id: 'cable', label: 'Cables' }, { id: 'pullup_bar', label: 'Pull-up / dip bar' },
   { id: 'ez_bar', label: 'EZ bar' }, { id: 'band', label: 'Bands' }, { id: 'bodyweight', label: 'Bodyweight' },
+  { id: 'smith', label: 'Smith machine' }, { id: 'kettlebell', label: 'Kettlebells' }, { id: 'rings', label: 'Rings / suspension' },
+  { id: 'ball', label: 'Gym / medicine ball' }, { id: 'cardio', label: 'Cardio machines' }, { id: 'other', label: 'Other gear' },
 ]
 export const equipLabel = (e: Equipment) => EQUIPMENT.find((x) => x.id === e)!.label
 
@@ -21,6 +24,7 @@ const M: Record<string, Muscle> = {
 }
 const EQ: Record<string, Equipment> = {
   bb: 'barbell', db: 'dumbbell', cb: 'cable', mc: 'machine', bw: 'bodyweight', pb: 'pullup_bar', bn: 'bench', ez: 'ez_bar', bd: 'band',
+  sm: 'smith', kb: 'kettlebell', rg: 'rings', ba: 'ball', cm: 'cardio', ot: 'other',
 }
 const LV = { b: 'beginner', i: 'intermediate', a: 'advanced' } as const
 
@@ -119,16 +123,60 @@ upright_row|Cable upright row|nt|sh,bi|cb|ii|3x10-15|Take a shoulder-width grip 
 neck_flexion|Lying neck flexion|nt||bw|ib|2x15-25|Lie face up with the head off a bench edge;Lower the head slowly;Curl the chin to the chest|Jerky movement;Adding weight too soon
 neck_extension|Prone neck extension|nt||bw|ib|2x15-25|Lie face down with the head off a bench edge;Lower the head gently;Raise to level|Overextending;Rushing`
 
-export const EXERCISES: Exercise[] = RAW.trim().split('\n').map((line) => {
-  const [id, name, m, sec, eq, cl, sr, steps, mist, opt] = line.split('|')
-  const [sets, range] = sr.split('x')
-  const [repMin, repMax] = range.split('-').map(Number)
-  const o = opt ?? ''
-  return {
+/** Other names for the original rows, so search finds them. */
+const ALT: Record<string, string> = {
+  bench: 'flat bench', incline_bench: 'upper chest', db_bench: 'flat dumbbell press', db_incline: 'upper chest', machine_press: 'hammer strength seated', pushup: 'press up', incline_pushup: 'press up easy beginner', chest_dip: 'parallel bar dips', cable_fly: 'cable crossover', pec_deck: 'butterfly machine chest', db_fly: 'flyes chest',
+  deadlift: 'dead lift', bb_row: 'bent over row', db_row: 'single arm bent over row', seated_row: 'low row', machine_row: 'hammer strength', lat_pulldown: 'lat pull down wide grip', pullup: 'weighted pullup lats', chinup: 'weighted chin up underhand', inverted_row: 'australian pull up bodyweight', pullover: 'lat prayer pushdown', backpack_row: 'home bag', table_row: 'home inverted row', prone_w: 'home upper back',
+  ohp: 'ohp military press standing', db_ohp: 'shoulder press', machine_ohp: 'hammer strength overhead', lat_raise: 'side raise side delt', cable_lat_raise: 'side raise side delt', rear_fly: 'reverse fly bent over', face_pull: 'rear delt rope', reverse_pec: 'rear delt machine fly', pike_pushup: 'press up shoulder',
+  bb_curl: 'biceps', db_curl: 'biceps', hammer_curl: 'neutral grip brachialis', preacher_curl: 'scott curl', pushdown: 'press down cable straight bar', overhead_ext: 'french press', cable_overhead: 'rope french press', skullcrusher: 'lying triceps extension french press', close_bench: 'cgbp', bench_dip: 'chair dips', diamond_pushup: 'close grip press up', farmer_carry: 'farmers walk', dead_hang: 'bar hang grip strength', reverse_curl: 'pronated',
+  squat: 'high bar low bar', goblet_squat: 'kettlebell', leg_press: '45 degree sled', leg_ext: 'quad extension', lunge: 'walking lunges', split_squat: 'bss rear foot elevated', bw_squat: 'air squat', rdl: 'rdl', db_rdl: 'rdl', lying_curl: 'hamstring curl prone', seated_curl: 'hamstring curl', nordic: 'nordic hamstring', sl_hinge: 'one leg rdl', hip_thrust: 'glute bridge', glute_bridge: 'hip raise bridge', kickback: 'donkey', step_up: 'box step', abductor: 'outer thigh',
+  crunch: 'ab curl', cable_crunch: 'kneeling rope', leg_raise: 'hanging abs', bb_shrug: 'traps', db_shrug: 'traps', upright_row: 'traps', neck_flexion: 'neck curl', neck_extension: 'back of neck',
+}
+
+const parse = (raw: string, kind?: Exercise['kind']): Exercise[] => raw.trim().split('\n').map((line) => {
+  const [id, name, m, sec, eq, cl, sr, steps, mist, opt = '', alt] = line.split('|')
+  const [sets, range] = sr.split('x'), [repMin, repMax] = range.split('-').map(Number), o = opt.split(' '), bw = o.find((x) => x.startsWith('bw='))
+  const e: Exercise = {
     id, name, muscle: M[m], secondary: sec ? sec.split(',').map((x) => M[x]) : [],
     equipment: eq.split(',').map((x) => EQ[x]),
     category: cl[0] === 'c' ? 'compound' : 'isolation', level: LV[cl[1] as 'b' | 'i' | 'a'],
     sets: Number(sets), repMin, repMax, steps: steps.split(';'), mistakes: mist.split(';'),
-    bwFactor: o.startsWith('bw=') ? Number(o.slice(3)) : undefined, timed: o === 'timed' || undefined,
+    bwFactor: bw ? Number(bw.slice(3)) : undefined, timed: kind === 'cardio' || o.includes('timed') || undefined,
   }
+  if (kind) e.kind = kind
+  if (kind === 'cardio' && !o.includes('sec')) e.minutes = true
+  if (o.includes('nomax')) e.noMax = true
+  const names = alt?.trim() || ALT[id]; if (names) e.alt = names
+  return e
 })
+// Original rows first: ties in search and swaps go to the common lifts.
+export const EXERCISES: Exercise[] = [...parse(RAW), ...parse(STRENGTH), ...parse(CARDIO, 'cardio'), ...parse(MOBILITY, 'mobility')]
+
+export const KIND_LABEL = { cardio: 'Cardio', mobility: 'Stretching' } as const
+export type ExerciseGroup = Muscle | 'cardio' | 'mobility'
+export const GROUPS: { id: ExerciseGroup; label: string }[] = [...MUSCLES, { id: 'cardio', label: KIND_LABEL.cardio }, { id: 'mobility', label: KIND_LABEL.mobility }]
+export const groupOf = (e: Exercise): ExerciseGroup => e.kind ?? e.muscle
+
+// ---- Search. Hyphens and spaces don't matter: "pull up", "pull-up" and "pullups" all find Pull-up.
+const norm = (s: string) => s.toLowerCase().replace(/['’.]/g, '').replace(/[^a-z0-9/]+/g, ' ').trim()
+const SHORT: Partial<Record<Equipment, string>> = { barbell: 'bb', dumbbell: 'db', kettlebell: 'kb', bodyweight: 'bw home' }
+const cache = new WeakMap<Exercise, { name: string; all: string }>(), builtInAlt = new Map(EXERCISES.map((e) => [e.id, e.alt]))
+function textOf(e: Exercise) {
+  let t = cache.get(e)
+  if (!t) {
+    const joined = e.name.toLowerCase().split(/\s+/).filter((w) => w.includes('-')).map((w) => w.replace(/-/g, '')).join(' ')
+    t = { name: ` ${norm(e.name)} ${norm(joined)}`, all: '' }
+    t.all = `${t.name} ${norm([e.alt ?? builtInAlt.get(e.id) ?? '', muscleLabel(e.muscle), e.kind ? KIND_LABEL[e.kind] : '', ...e.equipment.map((x) => `${equipLabel(x)} ${SHORT[x] ?? ''}`)].join(' '))}`
+    cache.set(e, t)
+  }
+  return t
+}
+/** 0 when it doesn't match, higher when the match is closer to the name. */
+export function searchScore(e: Exercise, query: string): number {
+  const q = norm(query); if (!q) return 1
+  const t = textOf(e), hit = (text: string, w: string) => text.includes(` ${w}`) || (w.length > 2 && text.includes(w))
+  const has = (text: string, w: string) => hit(text, w) || (w.length > 2 && w.endsWith('s') && hit(text, w.slice(0, -1)))
+  const words = q.split(' ').filter((w) => !['the', 'with', 'and'].includes(w))
+  if (!words.every((w) => has(t.all, w))) return 0
+  return t.name.startsWith(` ${q}`) ? 4 : t.name.includes(` ${q}`) ? 3 : words.every((w) => has(t.name, w)) ? 2 : 1
+}

@@ -17,7 +17,7 @@ Needs Node.js 22 or newer.
 ## Where things are
 
 - `src/engine/`: calculations with no UI (progression, targets, meal planner, coach)
-- `src/data/`: exercises, splits, foods, recipes
+- `src/data/`: exercises (`exercises.ts` and `exercises-more.ts`; never rename or remove an id), splits, foods, recipes
 - `src/db/`: storage, backup, import, snapshots, example data
 - `src/pages/`, `src/ui/`: screens and shared controls
 

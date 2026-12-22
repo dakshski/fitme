@@ -2,16 +2,16 @@ import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { BookmarkPlus, CalendarRange, Check, ChevronLeft, ChevronRight, Lightbulb, Plus, RefreshCw, Share2, ShoppingBasket, Sparkles } from 'lucide-react'
 import { db, upsertDay } from '../db/db'
-import type { FoodLog, PlannedMeal, Slot, Targets } from '../db/types'
+import type { FoodLog, PlannedMeal, Profile, Slot, Targets } from '../db/types'
 import { recipeById, alternatives, dayPlanTotals, generateMealPlan, groceryCost, groceryList, groceryUsed, mealName, resolveMeal, SCALES, slotsFor, swapOptions } from '../engine/planner'
 import { SLOTS, slotLabel } from '../data/recipes'
-import { totals, type DayTotal } from '../engine/nutrition'
+import { energyStatus, MAX_BUFFER, paceRange, PROTEIN_RANGE, suggestBuffer, totals, type DayTotal } from '../engine/nutrition'
 import { reviewTrend } from '../engine/body'
 import { slotNow } from '../engine/coach'
 import { useData } from '../store'
-import { addDays, dayKey, fmtDate, num, plural, relDay, round, rupees, sum, uid } from '../util'
+import { addDays, clamp, dayKey, fmtDate, num, plural, relDay, round, rupees, sum, uid } from '../util'
 import { go } from '../router'
-import { Bar, Btn, Card, Chip, cx, Empty, Group, H2, IconBtn, List, NumInput, Row, Screen, Seg, Sheet, Stat, Stepper, toast } from '../ui/kit'
+import { AutoOr, Bar, Btn, Card, Chip, cx, Empty, Group, H2, IconBtn, List, NumInput, Row, Screen, Seg, Sheet, Stat, Stepper, toast } from '../ui/kit'
 import { Ring } from '../ui/charts'
 import { AddFood, EditLog, logItems, macroLine, MealBuilder } from './food'
 
@@ -28,7 +28,8 @@ export function NutritionPage() {
   return <Screen title="Nutrition">
     <div className="flex items-center justify-between rounded-2xl bg-surface px-1"><IconBtn icon={ChevronLeft} label="Previous day" onClick={() => setDate(addDays(date, -1))} /><button className="min-h-12 px-3 font-semibold" onClick={() => setDate(today)}>{relDay(date, today)}{date !== today && <span className="ml-2 text-sm font-normal text-ink2">{fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span>}</button><IconBtn icon={ChevronRight} label="Next day" disabled={date >= addDays(today, 7)} onClick={() => setDate(addDays(date, 1))} /></div>
     <Card><div className="flex items-center gap-5"><Ring value={t.kcal} max={T.kcal}><div className="num text-3xl leading-none">{num(Math.abs(left))}</div><div className="text-sm text-ink2">kcal {left >= 0 ? 'left' : 'over'}</div></Ring><MacroBars t={t} target={T} /></div>
-      <p className="mt-4 text-sm text-ink2">Calories <b className="font-semibold text-ink">{num(t.kcal)} / {num(T.kcal)}</b> kcal. Fibre <b className="font-semibold text-ink">{num(t.fi)} / {T.fibre}</b> g.{logs.length > 0 && ` About ${rupees(sum(logs.map((l) => l.cost ?? 0)))} spent.`}</p></Card>
+      <p className="mt-4 text-sm text-ink2">Calories <b className="font-semibold text-ink">{num(t.kcal)} / {num(T.kcal)}</b> kcal. Fibre <b className="font-semibold text-ink">{num(t.fi)} / {T.fibre}</b> g.{logs.length > 0 && ` About ${rupees(sum(logs.map((l) => l.cost ?? 0)))} spent.`}</p>
+      <p className="mt-1 text-sm text-ink2">{energyStatus(t.kcal, calc).text}{calc.buffer > 0 && ` Goal ${num(calc.goalKcal)} kcal, plus a ${num(calc.buffer)} kcal buffer.`} <button className="font-semibold text-accent-text" onClick={() => go('/nutrition/targets')}>Adjust</button></p></Card>
     <div className="grid grid-cols-3 gap-2">{([[CalendarRange, 'Meal plan', '/nutrition/plan'], [ShoppingBasket, 'Groceries', '/nutrition/grocery'], [Lightbulb, 'What to eat', '/nutrition/ideas']] as const).map(([I, l, to]) => <button key={to} onClick={() => go(to)} className="flex min-h-18 flex-col items-center justify-center gap-1.5 rounded-2xl bg-surface text-sm font-medium active:bg-raised"><I size={21} className="text-accent-text" aria-hidden />{l}</button>)}</div>
     {slots.map((s) => { const l = logs.filter((x) => x.slot === s.id), p = planned.filter((x) => x.slot === s.id && !l.some((y) => y.recipeId === x.recipeId)); return <Card key={s.id} className="py-3"><div className="flex items-center"><div className="flex-1"><h2 className="font-semibold">{s.label}</h2><p className="text-sm text-ink2">{l.length ? macroLine(totals(l)) : s.hint}</p></div>{l.length > 0 && <IconBtn icon={BookmarkPlus} label={`Save ${s.label.toLowerCase()} as a meal`} onClick={() => setSave(s.id)} />}<IconBtn icon={Plus} label={`Add food to ${s.label.toLowerCase()}`} className="bg-raised text-ink" onClick={() => setAdd(s.id)} /></div>
       {(l.length > 0 || p.length > 0) && <div className="mt-2 border-t border-line"><List>{l.map((x) => <Row key={x.id} title={x.name} sub={x.label} right={<span className="num text-lg">{num(x.kcal)}</span>} onClick={() => setEdit(x)} />)}
@@ -109,14 +110,37 @@ export function IdeasPage() {
     {open && <MealSheet meal={open} date={today} onClose={() => setOpen(null)} />}</Screen>
 }
 
+const BUFFERS = [0, 100, 200, 300, 500]
+/** Extra calories on top of the goal, with a suggestion from what the logs show. */
+function BufferCard() {
+  const { profile, calc, foodLogs, today } = useData(), b = calc.buffer, tip = suggestBuffer(foodLogs, calc, today, profile.bufferSince)
+  const set = (n: number) => void db.profile.update('me', { kcalBuffer: n, bufferSince: today, updatedAt: Date.now() })
+  return <Card><H2 right={b > 0 && <span className="num text-lg">+{num(b)} kcal</span>}>Safety buffer</H2>
+    {calc.noBuffer ? <p className="text-sm text-ink2">{calc.noBuffer === 'manual' ? 'Not used while you set calories yourself below. Clear that field to use a buffer.' : 'Not used while losing weight, because it would cancel your deficit.'}</p> : <>
+      <p className="mb-3 text-sm text-ink2">Extra calories added to the target you see, so you {calc.mode === 'gain' ? 'stay in surplus' : 'still reach your goal'} even when you miss a bit. Reviews only judge you against the goal.</p>
+      <div className="mb-3 flex flex-wrap gap-2">{BUFFERS.map((n) => <Chip key={n} on={b === n} onClick={() => set(n)}>{n ? `+${n}` : 'None'}</Chip>)}</div>
+      <Stepper label="Safety buffer in kcal" dp={0} step={50} min={0} max={MAX_BUFFER} value={b} onChange={set} />
+      <p className="mt-3 text-sm">Goal {num(calc.goalKcal)}{b > 0 && <> + buffer {num(b)}</>} = <b className="font-semibold">{num(calc.targets.kcal)} kcal shown</b></p>
+      {tip && <div className="mt-3 rounded-xl bg-raised p-3 text-sm"><p>{tip.shortfall < 50 ? `You usually reach the full target (${tip.days} full days logged), so you may not need ${tip.kcal ? 'this much' : 'a'} buffer.` : `You usually finish about ${num(tip.shortfall)} kcal under your target (${tip.days} full days logged).`}</p><Btn size="sm" className="mt-2 bg-surface" onClick={() => set(tip.kcal)}>{tip.kcal ? `Use a ${num(tip.kcal)} kcal buffer` : 'Remove the buffer'}</Btn></div>}</>}
+  </Card>
+}
+function PaceCard() {
+  const { profile, calc, weight } = useData(), { mode } = calc, up = (p: Partial<Profile>) => void db.profile.update('me', { ...p, updatedAt: Date.now() }), set = profile.weeklyPace, own = profile.proteinPerKg
+  const [lo, hi] = paceRange(weight, mode === 'lose' ? 'lose' : 'gain'), auto = Math.abs(calc.autoPace)
+  return <Card><H2>Pace and protein</H2><div className="flex flex-col gap-5">
+    {mode === 'maintain' ? <p className="text-sm text-ink2">You are at your target weight, so there is no weekly pace to set.</p> : <Group label={`${mode === 'gain' ? 'Gain' : 'Lose'} each week (kg)`} hint={set ? `Limited to ${lo}-${hi} kg a week at your weight.` : `Calculated from your weight and experience: ${auto} kg.`}><AutoOr auto={!set} onAuto={() => up({ weeklyPace: undefined })} onOwn={() => up({ weeklyPace: clamp(round(auto * 20) / 20, lo, hi) })}><Stepper label="Weekly pace in kg" step={0.05} min={lo} max={hi} value={clamp(set ?? lo, lo, hi)} onChange={(n) => up({ weeklyPace: n })} /></AutoOr></Group>}
+    <Group label="Protein (g per kg of body weight)" hint={profile.overrides.protein ? 'You set protein in grams below, and that wins.' : own ? '1.6 to 2.2 is the range that supports muscle best.' : `Calculated: ${calc.autoPerKg} g per kg.`}><AutoOr auto={!own} onAuto={() => up({ proteinPerKg: undefined })} onOwn={() => up({ proteinPerKg: calc.autoPerKg })}><Stepper label="Protein per kg" step={0.1} min={PROTEIN_RANGE[0]} max={PROTEIN_RANGE[1]} value={calc.perKg} onChange={(n) => up({ proteinPerKg: n })} /></AutoOr></Group></div></Card>
+}
+
 export function TargetsPage() {
   const { profile, calc, body, today } = useData(), T = calc.targets, tr = reviewTrend(body, today, calc.weeklyKg), o = profile.overrides, custom = Object.keys(o).length > 0
   const set = (k: keyof Targets, n: number | null) => { if (k === 'kcal' && n && n < 800) return; const x = { ...o }; if (n && n > 0) x[k] = n; else delete x[k]; void db.profile.update('me', { overrides: x, updatedAt: Date.now() }) }
   const adjust = (n: number) => { const was = profile.kcalAdjust; void db.profile.update('me', { kcalAdjust: n }); toast(n ? `Target adjusted by ${n > 0 ? '+' : ''}${n} kcal` : 'Adjustment removed', () => void db.profile.update('me', { kcalAdjust: was })) }
   return <Screen title="Nutrition targets" sub="Recalculated as your weight and logs change" backTo="/nutrition">
-    <Card className="grid grid-cols-2 gap-4"><Stat label="Maintenance (est.)" value={num(calc.maintenance)} unit="kcal" sub={calc.measured ? 'Blended with your logs' : 'From the formula'} /><Stat label={calc.surplus >= 0 ? 'Surplus' : 'Deficit'} value={`${calc.surplus > 0 ? '+' : ''}${calc.surplus}`} unit="kcal" sub={profile.kcalAdjust ? `${profile.kcalAdjust > 0 ? '+' : ''}${profile.kcalAdjust} adjusted` : undefined} /><Stat label="Daily target" value={num(T.kcal)} unit="kcal" /><Stat label="Planned change" value={`${calc.weeklyKg > 0 ? '+' : ''}${calc.weeklyKg}`} unit="kg a week" /></Card>
+    <Card className="grid grid-cols-2 gap-4"><Stat label="Maintenance (est.)" value={num(calc.maintenance)} unit="kcal" sub={calc.measured ? 'Blended with your logs' : 'From the formula'} /><Stat label={calc.surplus >= 0 ? 'Surplus' : 'Deficit'} value={`${calc.surplus > 0 ? '+' : ''}${calc.surplus}`} unit="kcal" sub={profile.kcalAdjust ? `${profile.kcalAdjust > 0 ? '+' : ''}${profile.kcalAdjust} adjusted` : undefined} /><Stat label="Daily target" value={num(T.kcal)} unit="kcal" sub={calc.buffer ? `Goal ${num(calc.goalKcal)} + ${num(calc.buffer)} buffer` : undefined} /><Stat label="Planned change" value={`${calc.weeklyKg > 0 ? '+' : ''}${calc.weeklyKg}`} unit="kg a week" /></Card>
     {calc.warnings.map((w) => <p key={w} className="rounded-xl bg-accent-soft p-3 text-sm">{w}</p>)}
-    <Card><H2>Weight review</H2><p className="text-ink2">{tr.text}</p>{(tr.kcalChange !== 0 || profile.kcalAdjust !== 0) && <div className="mt-3 flex flex-wrap gap-2">{tr.kcalChange !== 0 && !o.kcal && <Btn size="sm" variant="primary" onClick={() => adjust(profile.kcalAdjust + tr.kcalChange)}>{tr.kcalChange > 0 ? 'Add' : 'Remove'} {Math.abs(tr.kcalChange)} kcal a day</Btn>}{profile.kcalAdjust !== 0 && <Btn size="sm" onClick={() => adjust(0)}>Remove adjustment</Btn>}</div>}{tr.kcalChange !== 0 && o.kcal && <p className="mt-2 text-sm text-ink3">You set calories yourself below, so change them there.</p>}</Card>
+    <Card><H2>Weight review</H2><p className="text-ink2">{tr.text}</p>{(tr.kcalChange !== 0 || profile.kcalAdjust !== 0) && <div className="mt-3 flex flex-wrap gap-2">{tr.kcalChange < 0 && calc.buffer > 0 ? <Btn size="sm" variant="primary" onClick={() => { const n = Math.max(0, calc.buffer + tr.kcalChange), was = { kcalBuffer: profile.kcalBuffer, bufferSince: profile.bufferSince }; void db.profile.update('me', { kcalBuffer: n, bufferSince: today }); toast(n ? `Buffer lowered to ${n} kcal` : 'Buffer removed', () => void db.profile.update('me', was)) }}>Lower my buffer by {Math.min(calc.buffer, -tr.kcalChange)} kcal</Btn> : tr.kcalChange !== 0 && !o.kcal && <Btn size="sm" variant="primary" onClick={() => adjust(profile.kcalAdjust + tr.kcalChange)}>{tr.kcalChange > 0 ? 'Add' : 'Remove'} {Math.abs(tr.kcalChange)} kcal a day</Btn>}{profile.kcalAdjust !== 0 && <Btn size="sm" onClick={() => adjust(0)}>Remove adjustment</Btn>}</div>}{tr.kcalChange !== 0 && o.kcal && <p className="mt-2 text-sm text-ink3">You set calories yourself below, so change them there.</p>}</Card>
+    <BufferCard /><PaceCard />
     <Card><H2 right={custom && <Btn size="sm" variant="ghost" onClick={() => { void db.profile.update('me', { overrides: {} }); toast('Back to calculated targets', () => void db.profile.update('me', { overrides: o })) }}>Use calculated</Btn>}>Set your own</H2><p className="mb-4 text-sm text-ink2">Leave a field empty to use the calculated value.</p>
       <div className="grid grid-cols-2 gap-4">{([['kcal', 'Calories (kcal)'], ['protein', 'Protein (g)'], ['carbs', 'Carbs (g)'], ['fat', 'Fat (g)'], ['fibre', 'Fibre (g)'], ['water', 'Water (ml)']] as const).map(([k, l]) => <label key={k} className="block"><span className="mb-1.5 block text-sm font-medium text-ink2">{l}</span><NumInput dp={0} max={20000} value={o[k]} placeholder={String(calc.auto[k])} onChange={(n) => set(k, n)} /></label>)}</div>
       {o.kcal && o.kcal < calc.bmr ? <p className="mt-3 text-sm text-warn">That is below your estimated resting burn of {num(calc.bmr)} kcal.</p> : null}</Card>

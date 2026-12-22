@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Bell, Database, Download, Dumbbell, FlaskConical, HeartPulse, History, Share2, SlidersHorizontal, Target, Trash2, Upload, User, Utensils } from 'lucide-react'
+import { Bell, Database, Download, Dumbbell, FlaskConical, HeartPulse, History, LayoutGrid, ListChecks, Share2, SlidersHorizontal, Target, Trash2, Upload, User, Utensils } from 'lucide-react'
 import { db, saveSettings } from '../db/db'
 import { download, exportJson, parseBackup, restoreBackup, snapDb, wipeAll, workoutsCsv, type Parsed, type Snapshot } from '../db/backup'
 import { demoCount, loadDemo, removeDemo } from '../db/demo'
@@ -8,9 +8,13 @@ import type { Profile } from '../db/types'
 import { useData } from '../store'
 import { dayKey, kg, num, plural, round } from '../util'
 import { go } from '../router'
-import { Btn, Card, Confirm, Group, H2, List, Row, Screen, Seg, Sheet, Stat, Stepper, toast, Toggle } from '../ui/kit'
+import { AutoOr, Btn, Card, Chip, Confirm, Group, H2, List, Row, Screen, Seg, Sheet, Stat, Stepper, toast, Toggle } from '../ui/kit'
+import { HomeCardsSheet } from './Home'
+import { picksText } from './picks'
 import { BasicsForm, FoodForm, LifestyleForm, problems, TrainingForm, type Draft } from './ProfileForm'
 
+type RestKey = 'restCompound' | 'restIsolation'; type RepKey = 'repsCompound' | 'repsIsolation'
+const REPS: [number, number][] = [[4, 6], [6, 10], [8, 12], [10, 15], [12, 20]]
 const ago = (t: number | null) => { if (!t) return 'never'; const n = Math.floor((Date.now() - t) / 864e5); return n < 1 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago` }
 
 export function ProfilePage() {
@@ -18,11 +22,11 @@ export function ProfilePage() {
   return <Screen title={p.name || 'Profile'} sub={`${p.age} years, ${kg(p.heightCm)} cm, ${kg(weight)} kg`}>
     <Card className="grid grid-cols-3 gap-3"><Stat label="Goal" value={kg(p.targetWeightKg)} unit="kg" /><Stat label="Calories" value={num(calc.targets.kcal)} /><Stat label="Protein" value={calc.targets.protein} unit="g" /></Card>
     <Card className="py-1"><List>
-      <Row icon={User} title="Body and goal" to="/profile/basics" /><Row icon={Dumbbell} title="Training and equipment" to="/profile/training" />
+      <Row icon={User} title="Body and goal" to="/profile/basics" /><Row icon={Dumbbell} title="Training and equipment" to="/profile/training" /><Row icon={ListChecks} title="My exercises" sub={picksText(p)} to="/workout/picks" />
       <Row icon={HeartPulse} title="Activity and sleep" to="/profile/lifestyle" /><Row icon={Utensils} title="Food, budget and kitchen" to="/profile/food" />
-      <Row icon={Target} title="Nutrition targets" sub="See the calculation or set your own" to="/nutrition/targets" />
+      <Row icon={Target} title="Nutrition targets" sub="Pace, protein, safety buffer or your own numbers" to="/nutrition/targets" />
     </List></Card>
-    <Card className="py-1"><List><Row icon={SlidersHorizontal} title="App settings" sub="Timer, weight jumps, appearance" to="/profile/settings" /><Row icon={Database} title="Data and backup" sub={`Last backup: ${ago(settings.lastExportAt)}`} to="/profile/data" /></List></Card>
+    <Card className="py-1"><List><Row icon={SlidersHorizontal} title="App settings" sub="Home cards, rest, reps, weight jumps, appearance" to="/profile/settings" /><Row icon={Database} title="Data and backup" sub={`Last backup: ${ago(settings.lastExportAt)}`} to="/profile/data" /></List></Card>
     <p className="px-1 text-sm text-ink3">Estimates here are for general fitness, not medical advice. See a professional for injuries or health conditions.</p>
   </Screen>
 }
@@ -40,20 +44,25 @@ export function ProfileEdit({ part }: { part: string }) {
   const title = { basics: 'Body and goal', training: 'Training and equipment', lifestyle: 'Activity and sleep', food: 'Food, budget and kitchen' }[part] ?? 'Profile'
   return <Screen title={title} sub="Changes save automatically" backTo="/profile"><F d={d} set={set} show={show} />
     {part === 'basics' && <p className="text-sm text-ink2">Current weight comes from your weigh-ins. <button className="min-h-10 font-semibold text-accent-text" onClick={() => go('/progress')}>Log weight</button></p>}
-    {part === 'training' && <p className="text-sm text-ink2">This doesn't change plans you already have. <button className="min-h-10 font-semibold text-accent-text" onClick={() => go('/workout/plans')}>Edit or create a plan</button></p>}
+    {part === 'training' && <p className="text-sm text-ink2">This doesn't change plans you already have. <button className="min-h-10 font-semibold text-accent-text" onClick={() => go('/workout/picks')}>Pick my exercises</button> or <button className="min-h-10 font-semibold text-accent-text" onClick={() => go('/workout/plans')}>edit a plan</button></p>}
   </Screen>
 }
 
 export function SettingsPage() {
-  const { settings: s } = useData(), inc = (k: keyof typeof s.increments) => (n: number) => void saveSettings({ increments: { ...s.increments, [k]: n } })
+  const { settings: s } = useData(), [cards, setCards] = useState(false), lift = (p: Partial<typeof s.lifts>) => void saveSettings({ lifts: { ...s.lifts, ...p } }), inc = (k: keyof typeof s.increments) => (n: number) => void saveSettings({ increments: { ...s.increments, [k]: n } })
   return <Screen title="App settings" backTo="/profile">
-    <Card><Group label="Appearance"><Seg label="Appearance" value={s.theme} onChange={(theme) => void saveSettings({ theme })} options={[{ id: 'dark', label: 'Dark' }, { id: 'light', label: 'Light' }]} /></Group></Card>
+    <Card><Group label="Appearance"><Seg label="Appearance" value={s.theme} onChange={(theme) => void saveSettings({ theme })} options={[{ id: 'dark', label: 'Dark' }, { id: 'light', label: 'Light' }]} /></Group><div className="mt-2 -mb-2"><Row icon={LayoutGrid} title="Home cards" sub="Choose what Home shows" onClick={() => setCards(true)} /></div></Card>
     <Card className="py-1"><List>
       <Toggle label="Start rest timer after each set" on={s.autoTimer} onChange={(autoTimer) => void saveSettings({ autoTimer })} /><Toggle label="Sound when rest ends" on={s.sound} onChange={(sound) => void saveSettings({ sound })} />
       <Toggle label="Vibrate when rest ends" on={s.vibrate} onChange={(vibrate) => void saveSettings({ vibrate })} /><Toggle label="Keep screen on during workouts" on={s.keepAwake} onChange={(keepAwake) => void saveSettings({ keepAwake })} />
       {'Notification' in window && <Row icon={Bell} title="Rest notifications" sub={Notification.permission === 'granted' ? 'On' : Notification.permission === 'denied' ? 'Blocked in your browser settings' : 'Alerts you while another app is open'} right={Notification.permission === 'default' ? <Btn size="sm" onClick={async () => { await Notification.requestPermission(); toast('Notification setting updated') }}>Turn on</Btn> : <span />} />}
     </List></Card>
+    <Card><H2>Rest and reps for new exercises</H2><p className="mb-4 text-sm text-ink2">Used when you add or swap an exercise or make a new plan. Plans you already have keep their numbers.</p><div className="flex flex-col gap-5">
+      {([['restCompound', 'Rest after big lifts', 150], ['restIsolation', 'Rest after smaller lifts', 75]] as [RestKey, string, number][]).map(([k, l, d]) => <Group key={k} label={`${l} (sec)`}><AutoOr auto={s.lifts[k] === null} onAuto={() => lift({ [k]: null })} onOwn={() => lift({ [k]: d })}><Stepper label={l} dp={0} step={15} min={0} max={600} value={s.lifts[k] ?? d} onChange={(n) => lift({ [k]: n })} /></AutoOr></Group>)}
+      {([['repsCompound', 'Reps for big lifts'], ['repsIsolation', 'Reps for smaller lifts']] as [RepKey, string][]).map(([k, l]) => <Group key={k} label={l}><div className="flex flex-wrap gap-2"><Chip on={s.lifts[k] === null} onClick={() => lift({ [k]: null })}>Auto</Chip>{REPS.map((r) => <Chip key={r[0]} on={s.lifts[k]?.join() === r.join()} onClick={() => lift({ [k]: r })}>{r.join('-')}</Chip>)}</div></Group>)}
+      <p className="text-sm text-ink3">Auto uses what suits each exercise. Bodyweight moves, holds, explosive lifts, cardio and stretches always keep their own range.</p></div></Card>
     <Card><H2>Smallest weight jumps</H2><div className="flex flex-col gap-4">{([['barbell', 'Barbell (total kg)'], ['dumbbell', 'Dumbbells (each, kg)'], ['machine', 'Machines and cables (kg)'], ['bodyweight', 'Added to bodyweight (kg)']] as const).map(([k, l]) => <Group key={k} label={l}><Stepper label={l} value={s.increments[k]} step={0.5} min={0.5} max={20} onChange={inc(k)} /></Group>)}<Group label="Barbell weight (kg)" hint="Used by the plate guide."><Stepper label="Bar weight" value={s.barKg} step={2.5} min={5} max={30} onChange={(barKg) => void saveSettings({ barKg })} /></Group></div></Card>
+    {cards && <HomeCardsSheet onClose={() => setCards(false)} />}
   </Screen>
 }
 

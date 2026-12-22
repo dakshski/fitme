@@ -49,6 +49,15 @@ export const saveSettings = (patch: Partial<Settings>) =>
     await db.kv.put({ key: 'settings', value: { ...DEFAULT_SETTINGS, ...cur, ...patch } })
   })
 
+export type Choice = 'pick' | 'skip' | null
+/** Marks an exercise "I do this", "Never suggest" or neither. */
+export const setChoice = (id: string, c: Choice) =>
+  db.transaction('rw', db.profile, async () => {
+    const p = await db.profile.get('me'); if (!p) return
+    const list = (x: unknown, on: boolean) => { const a = (Array.isArray(x) ? (x as string[]) : []).filter((v) => v !== id); return on ? [...a, id] : a }
+    await db.profile.put({ ...p, picks: list(p.picks, c === 'pick'), skips: list(p.skips, c === 'skip'), updatedAt: Date.now() })
+  })
+
 /** Merge a day's partial entry without wiping other fields already recorded that day. */
 export const upsertDay = async <T extends { date: string }>(table: Table<T, string>, date: string, patch: Partial<T>) =>
   db.transaction('rw', table, async () => {

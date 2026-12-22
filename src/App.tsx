@@ -13,6 +13,7 @@ import { HistoryPage, WorkoutDetail, WorkoutHome } from './pages/workout'
 import { DayEdit, PlanEdit, Plans } from './pages/plans'
 import { ExerciseDetail, Library } from './pages/exercises'
 import { GroceryPage, IdeasPage, NutritionPage, PlanPage, TargetsPage } from './pages/nutrition'
+import { PicksPage } from './pages/picks'
 import { ProgressPage } from './pages/progress'
 import { DataPage, ProfileEdit, ProfilePage, SettingsPage } from './pages/Profile'
 
@@ -25,7 +26,7 @@ function Page({ path }: { path: string }) {
     case '': return <Home />
     case 'coach': return <Coach />
     case 'live': return <Live />
-    case 'workout': return b === 'plans' ? <Plans /> : b === 'library' ? <Library /> : <WorkoutHome />
+    case 'workout': return b === 'plans' ? <Plans /> : b === 'library' ? <Library /> : b === 'picks' ? <PicksPage /> : <WorkoutHome />
     case 'plan': return c ? <DayEdit planId={b} dayId={c} /> : <PlanEdit id={b} />
     case 'exercise': return <ExerciseDetail key={b} id={b} />
     case 'history': return b ? <WorkoutDetail key={b} id={b} isNew={query === 'new'} /> : <HistoryPage />
