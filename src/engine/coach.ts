@@ -132,6 +132,7 @@ export function findExercise(q: string, c: Pick<CoachCtx, 'exs' | 'workouts'>): 
 const setsText = (sets: { kg: number; reps: number }[], ex?: Exercise) => sets.map((s) => ex?.timed ? `${s.reps} ${unitOf(ex)}${s.kg ? ` @ ${kg(s.kg)} kg` : ''}` : s.kg ? `${kg(s.kg)} kg × ${s.reps}` : `${s.reps} reps`).join(', ')
 export const slotNow = (h: number): Slot => (h < 10 ? 'breakfast' : h < 12 ? 'midmorning' : h < 15 ? 'lunch' : h < 19 ? 'preworkout' : h < 22 ? 'dinner' : 'bedtime')
 
+export const CANT_ANSWER = 'I can answer questions about your training, food, weight and recovery, and change your workout plan. Try one of these:'
 export function ask(question: string, c: CoachCtx): Answer {
   const q = question.toLowerCase(), T = c.calc.targets, { goalKcal: G, buffer } = c.calc, done = c.workouts.filter(finished).sort((a, b) => b.startedAt - a.startedAt)
   const eaten = totals(c.foodLogs.filter((f) => f.date === c.today)), leftK = T.kcal - eaten.kcal, leftP = T.protein - eaten.p
@@ -212,5 +213,5 @@ export function ask(question: string, c: CoachCtx): Answer {
     return { text: `Your last ${muscleLabel(muscle).toLowerCase()} work was in ${w.name}, ${relDay(w.date, c.today).toLowerCase()}:`, bullets: w.exercises.filter((e) => c.exs.get(e.exerciseId)?.muscle === muscle).map((e) => `${e.name}: ${setsText(workSets(e), c.exs.get(e.exerciseId))}`), link: { label: 'Open workout', to: `/history/${w.id}` } }
   }
   if (has(/last workout|previous workout|last session/) && done[0]) return { text: `${done[0].name}, ${relDay(done[0].date, c.today).toLowerCase()}.`, bullets: done[0].exercises.map((e) => `${e.name}: ${setsText(workSets(e), c.exs.get(e.exerciseId))}`), link: { label: 'Open workout', to: `/history/${done[0].id}` } }
-  return { text: 'I answer from your own logs, so I can only handle training, food, weight and recovery questions. Try one of these:', bullets: EXAMPLES.slice(0, 5) }
+  return { text: CANT_ANSWER, bullets: EXAMPLES.slice(0, 5) }
 }

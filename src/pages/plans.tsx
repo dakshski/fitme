@@ -9,6 +9,7 @@ import { useData } from '../store'
 import { clock, DOW, DOW_LONG, plural, uid, weekday } from '../util'
 import { back, go } from '../router'
 import { Btn, Card, Confirm, cx, Empty, Field, Group, H2, IconBtn, inputCls, List, Row, Screen, Sheet, Stepper, toast } from '../ui/kit'
+import { ChangeCard } from './change'
 import { ExercisePicker } from './exercises'
 
 const savePlan = (p: Plan) => db.plans.put({ ...p, updatedAt: Date.now() })
@@ -59,6 +60,7 @@ export function PlanEdit({ id }: { id: string }) {
   return <Screen title={p.name} sub="Changes save automatically" backTo="/workout/plans">
     <Field label="Plan name"><input className={inputCls} defaultValue={p.name} maxLength={50} onChange={(e) => e.target.value.trim() && savePlan({ ...p, name: e.target.value.trim() })} /></Field>
     <Card><H2>Weekly schedule</H2><WeekStrip plan={p} onPick={setPick} /><p className="mt-3 text-sm text-ink3">Tap a day to change it.</p></Card>
+    <ChangeCard plan={p} />
     <Card className="py-2"><List>{p.days.map((d, i) => <div key={d.id} className="flex items-center"><Row title={d.name} sub={d.items.length ? `${plural(d.items.length, 'exercise')}: ${d.items.slice(0, 3).map((x) => exs.get(x.exerciseId)?.name).filter(Boolean).join(', ')}${d.items.length > 3 ? '…' : ''}` : 'No exercises yet'} to={`/plan/${p.id}/${d.id}`} />
       <IconBtn icon={Copy} label={`Duplicate ${d.name}`} onClick={() => { const days = [...p.days]; days.splice(i + 1, 0, copyDay(d)); void savePlan({ ...p, days }); toast('Day duplicated') }} /></div>)}</List>
       <Btn full className="my-3" icon={Plus} onClick={async () => { const d: PlanDay = { id: uid(), name: `Day ${p.days.length + 1}`, items: [] }; await savePlan({ ...p, days: [...p.days, d] }); go(`/plan/${p.id}/${d.id}`) }}>Add workout day</Btn></Card>

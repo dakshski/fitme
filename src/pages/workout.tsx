@@ -8,6 +8,7 @@ import { download, workoutsCsv } from '../db/backup'
 import { addDays, clock, dayKey, fmtDate, kg, num, plural, relDay, weekStart } from '../util'
 import { back, go } from '../router'
 import { Btn, Card, cx, Empty, Field, H2, IconBtn, inputCls, List, NumInput, Row, Screen, Sheet, Stat, toast } from '../ui/kit'
+import { ChangeCard } from './change'
 import { picksText } from './picks'
 import { WeekStrip } from './plans'
 import { ActiveCard, StartSheet } from './workout-actions'
@@ -27,7 +28,8 @@ export function WorkoutHome() {
       {!active && (doneToday ? <Card><H2>{doneToday.name} is done</H2><p className="mb-3 text-ink2">{plural(workoutSets(doneToday), 'set')} in {clock(durationSec(doneToday))}. Rest up and eat.</p><Btn onClick={() => go(`/history/${doneToday.id}`)}>View workout</Btn></Card>
         : day ? <Card><H2 right={<IconBtn icon={Pencil} label="Edit this day" onClick={() => go(`/plan/${plan.id}/${day.id}`)} />}>Today: {day.name}</H2><DayPreview day={day} /><Btn full size="lg" variant="primary" icon={Play} className="mt-4" disabled={!day.items.length} onClick={() => setStart({ d: day })}>Start workout</Btn></Card>
           : <Card><H2>Rest day</H2><p className="text-ink2">Nothing is scheduled today. If you missed a session this week, you can do it now.</p></Card>)}
-      {!active && <Btn icon={CalendarDays} onClick={() => setPick(true)}>Start a different workout</Btn>}</>}
+      {!active && <Btn icon={CalendarDays} onClick={() => setPick(true)}>Start a different workout</Btn>}
+      <ChangeCard key={plan.id} plan={plan} /></>}
     <Card className="py-1"><Row icon={ListChecks} title="My exercises" sub={picksText(profile)} to="/workout/picks" /></Card>
     {!plan && !active && <Btn icon={Plus} onClick={() => setStart({ d: null })}>Start an empty workout</Btn>}
     {workouts.length > 0 && <Card><H2 right={<button className="-mr-3 min-h-10 px-3 text-sm font-semibold text-accent-text" onClick={() => go('/history')}>All</button>}>Recent</H2><List>{workouts.slice(0, 3).map((w) => <WorkoutRow key={w.id} w={w} />)}</List></Card>}
