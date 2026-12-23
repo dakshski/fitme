@@ -10,6 +10,8 @@ import { daysBetween, fmtDate, kg, num, plural, relDay, uid } from '../util'
 import { back, go } from '../router'
 import { Btn, Card, Chip, Chips, Confirm, cx, Empty, Field, Group, H2, IconBtn, inputCls, List, Row, Screen, Seg, Sheet, Stat, Stepper, toast, Toggle } from '../ui/kit'
 import { LineChart } from '../ui/charts'
+import { BodyMap, MuscleThumb } from '../ui/body'
+import { heatOf } from '../ui/hero'
 import { StrengthChart } from '../ui/StrengthChart'
 
 const PAGE = 50
@@ -39,7 +41,7 @@ export function ExercisePicker({ onPick, onClose, title = 'Add exercise', group 
   // Picks lead the list here, because this is where you choose what to train.
   const rows = useMemo(() => [...s.shown].sort((a, b) => (s.q ? 0 : Number(s.picks.has(b.id)) - Number(s.picks.has(a.id)))), [s.shown, s.picks, s.q])
   return <Sheet title={title} onClose={onClose}>{s.ui}{!!profile.picks?.length && <div className="mt-3"><Seg label="Show" value={only ? 'mine' : 'all'} onChange={(v) => setOnly(v === 'mine')} options={[{ id: 'all', label: 'All exercises' }, { id: 'mine', label: 'I do these' }]} /></div>}
-    <List>{rows.map((e) => <Row key={e.id} title={e.name} sub={`${s.picks.has(e.id) ? 'You do this. ' : s.skips.has(e.id) ? 'Marked never suggest. ' : ''}${line(e)}`} right={<Plus size={20} className="shrink-0 text-accent-text" />} onClick={() => onPick(e)} />)}</List>{s.more}
+    <List>{rows.map((e) => <Row key={e.id} lead={<MuscleThumb ex={e} size={44} />} title={e.name} sub={`${s.picks.has(e.id) ? 'You do this. ' : s.skips.has(e.id) ? 'Marked never suggest. ' : ''}${line(e)}`} right={<Plus size={20} className="shrink-0 text-accent-text" />} onClick={() => onPick(e)} />)}</List>{s.more}
     {!s.list.length && <p className="py-6 text-center text-ink2">No match. Create it instead.</p>}<Btn full icon={Plus} className="mt-3" onClick={() => setCreate(true)}>Create an exercise</Btn>
     {create && <ExerciseForm name={s.q} onClose={() => setCreate(false)} onSaved={onPick} />}</Sheet>
 }
@@ -47,7 +49,7 @@ export function ExercisePicker({ onPick, onClose, title = 'Add exercise', group 
 export function Library() {
   const s = useExerciseSearch(), [create, setCreate] = useState(false)
   return <Screen title="Exercises" sub={plural(s.list.length, 'exercise')} backTo="/workout" right={<><IconBtn icon={ListChecks} label="Pick my exercises" onClick={() => go('/workout/picks')} /><IconBtn icon={Plus} label="Create exercise" onClick={() => setCreate(true)} /></>}>{s.ui}
-    <Card className="py-1"><List>{s.shown.map((e) => <Row key={e.id} title={e.name} sub={`${line(e)}${e.custom ? ', yours' : ''}`} to={`/exercise/${e.id}`} />)}</List>{s.more}{!s.list.length && <p className="py-6 text-center text-ink2">Nothing matches those filters.</p>}</Card>
+    <Card className="py-1"><List>{s.shown.map((e) => <Row key={e.id} lead={<MuscleThumb ex={e} size={44} />} title={e.name} sub={`${line(e)}${e.custom ? ', yours' : ''}`} to={`/exercise/${e.id}`} />)}</List>{s.more}{!s.list.length && <p className="py-6 text-center text-ink2">Nothing matches those filters.</p>}</Card>
     {create && <ExerciseForm onClose={() => setCreate(false)} onSaved={(e) => { setCreate(false); go(`/exercise/${e.id}`) }} />}</Screen>
 }
 
@@ -101,7 +103,7 @@ export function ExerciseDetail({ id }: { id: string }) {
   const builtIn = EXERCISES.some((e) => e.id === id), used = plans.filter((p) => p.days.some((d) => d.items.some((i) => i.exerciseId === id)))
   const { picks, skips } = choices(profile), choice = picks.has(id) ? 'pick' : skips.has(id) ? 'skip' : 'none'
   return <Screen title={ex.name} sub={`${ex.kind ? KIND_LABEL[ex.kind] : ex.category === 'compound' ? 'Compound' : 'Isolation'}, ${ex.level}`} backTo="/workout/library" right={<IconBtn icon={Pencil} label="Edit exercise" onClick={() => setEdit(true)} />}>
-    <Card><div className="grid grid-cols-2 gap-4 text-sm"><div><div className="text-ink3">Main muscle</div>{muscleLabel(ex.muscle)}</div><div><div className="text-ink3">Also works</div>{ex.secondary.map(muscleLabel).join(', ') || 'None'}</div><div><div className="text-ink3">Equipment</div>{ex.equipment.map(equipLabel).join(' + ')}</div><div><div className="text-ink3">Recommended</div>{ex.sets} × {ex.repMin}-{ex.repMax} {unitOf(ex)}</div></div>
+    <Card><div className="flex items-center gap-4"><BodyMap heat={heatOf([{ exerciseId: ex.id, n: 1 }], exs)} className="h-44 shrink-0" /><div className="grid min-w-0 flex-1 gap-2.5 text-sm"><div><div className="text-ink3">Main muscle</div>{muscleLabel(ex.muscle)}</div><div><div className="text-ink3">Also works</div>{ex.secondary.map(muscleLabel).join(', ') || 'None'}</div><div><div className="text-ink3">Equipment</div>{ex.equipment.map(equipLabel).join(' + ')}</div><div><div className="text-ink3">Recommended</div>{ex.sets} × {ex.repMin}-{ex.repMax} {unitOf(ex)}</div></div></div>
       <div className="mt-4"><Seg label="My choice" value={choice} onChange={(c) => void setChoice(id, c === 'none' ? null : c)} options={[{ id: 'pick', label: 'I do this' }, { id: 'none', label: 'No choice' }, { id: 'skip', label: 'Never suggest' }]} /></div></Card>
     {h.length > 0 && <Card><H2>Your history</H2><div className="mb-4 grid grid-cols-3 gap-3">{!ex.kind && <Stat label="Heaviest" value={kg(Math.max(...h.map((s) => s.topKg)))} unit="kg" />}{hasE ? <Stat label="Est. 1RM" value={kg(Math.max(...es.filter((x): x is number => x !== null)))} unit="kg" /> : <Stat label={ex.timed ? 'Longest' : 'Most reps'} value={Math.max(...h.map((s) => s.bestReps))} unit={ex.timed ? unitOf(ex) : ''} />}<Stat label="Sessions" value={h.length} /></div>
       {h.length > 1 && <><h3 className="mb-1 text-sm text-ink2">{t.label}</h3><StrengthChart t={t} />

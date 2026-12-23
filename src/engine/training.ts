@@ -237,9 +237,9 @@ export function buildWorkoutExercise(ex: Exercise, item: Omit<PlanItem, 'id' | '
     sets: Array.from({ length: item.sets }, (_, i) => { const x = s.sets[Math.min(i, s.sets.length - 1)]; return newSet(x.kg, x.reps) }),
   }
 }
-/** Drops unlogged sets and decides whether the session was complete. */
+/** Drops unlogged sets. Leaving out whole exercises is normal; only one that was started and cut short makes it partial. */
 export function closeWorkout(w: Workout, now = Date.now()): Workout {
-  const missed = w.exercises.some((e) => e.skipped || e.sets.some((s) => s.kind === 'work' && !s.done))
+  const missed = w.exercises.some((e) => e.sets.some((s) => s.done) && e.sets.some((s) => s.kind === 'work' && !s.done && !s.skipped))
   const pausedMs = w.pausedMs + (w.pausedAt ? now - w.pausedAt : 0)
   return { ...w, status: missed ? 'partial' : 'completed', endedAt: now, pausedAt: null, pausedMs, exercises: w.exercises.map((e) => ({ ...e, sets: e.sets.filter((s) => s.done) })).filter((e) => e.sets.length) }
 }

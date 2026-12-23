@@ -11,7 +11,7 @@ export function Screen({ title, sub, right, backTo, children }: { title: string;
     <main className="page-in mx-auto w-full max-w-xl px-4 pt-[max(env(safe-area-inset-top),0.75rem)] pb-32">
       <header className="mb-4 flex min-h-12 items-center gap-2">
         {backTo && <IconBtn icon={ChevronLeft} label="Back" onClick={() => back(backTo)} className="-ml-2" />}
-        <div className="min-w-0 flex-1"><h1 className="num text-[1.75rem] leading-tight text-balance">{title}</h1>{sub && <p className="text-sm text-ink2">{sub}</p>}</div>
+        <div className="min-w-0 flex-1"><h1 className="title text-[2.125rem]">{title}</h1>{sub && <p className="text-sm text-ink2">{sub}</p>}</div>
         {right}
       </header>
       <div className="flex flex-col gap-4">{children}</div>
@@ -19,29 +19,29 @@ export function Screen({ title, sub, right, backTo, children }: { title: string;
   )
 }
 export const Card = ({ children, className, onClick }: { children: ReactNode; className?: string; onClick?: () => void }) =>
-  onClick ? <button onClick={onClick} className={cx('block w-full rounded-2xl bg-surface p-4 text-left active:bg-raised', className)}>{children}</button>
-    : <section className={cx('rounded-2xl bg-surface p-4', className)}>{children}</section>
+  onClick ? <button onClick={onClick} className={cx('card block w-full rounded-3xl bg-surface p-4 text-left transition-transform active:scale-[0.985]', className)}>{children}</button>
+    : <section className={cx('card rounded-3xl bg-surface p-4', className)}>{children}</section>
 export const H2 = ({ children, right }: { children: ReactNode; right?: ReactNode }) => (
-  <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-[1.0625rem] font-semibold">{children}</h2>{right}</div>)
+  <div className="mb-3 flex items-center justify-between gap-3"><h2 className="title text-[1.375rem]">{children}</h2>{right}</div>)
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'soft' | 'ghost' | 'danger'; size?: 'sm' | 'md' | 'lg'; icon?: LucideIcon; full?: boolean }
 export function Btn({ variant = 'soft', size = 'md', icon: I, full, className, children, ...p }: BtnProps) {
-  return <button {...p} className={cx('inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-colors disabled:opacity-45', full && 'w-full',
+  return <button {...p} className={cx('inline-flex items-center justify-center gap-2 rounded-2xl font-semibold transition-transform active:scale-[0.97] disabled:opacity-45', full && 'w-full',
     size === 'sm' ? 'min-h-10 px-3 text-sm' : size === 'lg' ? 'min-h-14 px-5 text-lg' : 'min-h-12 px-4',
     variant === 'primary' && 'bg-accent text-on-accent active:brightness-90', variant === 'soft' && 'bg-raised text-ink active:bg-line',
     variant === 'ghost' && 'text-accent-text active:bg-raised', variant === 'danger' && 'bg-bad-fill text-white active:brightness-90', className)}>
     {I && <I size={size === 'sm' ? 16 : 20} aria-hidden />}{children}</button>
 }
 export const IconBtn = ({ icon: I, label, className, ...p }: { icon: LucideIcon; label: string } & ButtonHTMLAttributes<HTMLButtonElement>) =>
-  <button {...p} aria-label={label} title={label} className={cx('grid size-11 shrink-0 place-items-center rounded-xl text-ink2 active:bg-raised disabled:opacity-30', className)}><I size={21} aria-hidden /></button>
-export const Row = ({ title, sub, right, onClick, icon: I, to }: { title: ReactNode; sub?: ReactNode; right?: ReactNode; onClick?: () => void; to?: string; icon?: LucideIcon }) => {
-  const inner = <>{I && <I size={20} className="shrink-0 text-ink2" aria-hidden />}<div className="min-w-0 flex-1"><div className="font-medium">{title}</div>{sub && <div className="text-sm text-ink2">{sub}</div>}</div>{right}{(to || onClick) && !right && <ChevronRight size={18} className="shrink-0 text-ink3" aria-hidden />}</>
+  <button {...p} aria-label={label} title={label} className={cx('grid size-11 shrink-0 place-items-center rounded-2xl text-ink2 active:bg-raised disabled:opacity-30', className)}><I size={21} aria-hidden /></button>
+export const Row = ({ title, sub, right, onClick, icon: I, to, lead }: { lead?: ReactNode; title: ReactNode; sub?: ReactNode; right?: ReactNode; onClick?: () => void; to?: string; icon?: LucideIcon }) => {
+  const inner = <>{lead}{I && <I size={20} className="shrink-0 text-ink2" aria-hidden />}<div className="min-w-0 flex-1"><div className="font-medium">{title}</div>{sub && <div className="text-sm text-ink2">{sub}</div>}</div>{right}{(to || onClick) && !right && <ChevronRight size={18} className="shrink-0 text-ink3" aria-hidden />}</>
   const c = 'flex min-h-14 w-full items-center gap-3 py-2 text-left'
   return to || onClick ? <button className={cx(c, 'active:opacity-70')} onClick={onClick ?? (() => go(to!))}>{inner}</button> : <div className={c}>{inner}</div>
 }
 export const List = ({ children }: { children: ReactNode }) => <div className="divide-y divide-line">{children}</div>
 export const Empty = ({ title, text, action }: { title: string; text: string; action?: ReactNode }) => (
-  <div className="rounded-2xl bg-surface px-5 py-8 text-center"><p className="font-semibold">{title}</p><p className="mx-auto mt-1 mb-4 max-w-xs text-sm text-ink2">{text}</p>{action}</div>)
+  <div className="card rounded-3xl bg-surface px-5 py-8 text-center"><p className="title text-xl">{title}</p><p className="mx-auto mt-1 mb-4 max-w-xs text-sm text-ink2">{text}</p>{action}</div>)
 
 export function Sheet({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   const cb = useRef(onClose), ref = useRef<HTMLDivElement>(null); cb.current = onClose
@@ -56,7 +56,7 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
     <div className="fixed inset-0 z-50 flex flex-col justify-end">
       <div className="fade-in absolute inset-0 bg-black/60" onClick={onClose} />
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal aria-label={title} className="sheet-in relative mx-auto flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-3xl bg-surface outline-none">
-        <div className="flex items-center gap-2 px-5 pt-4 pb-2"><h2 className="num flex-1 text-xl">{title}</h2><IconBtn icon={X} label="Close" onClick={onClose} className="-mr-2" /></div>
+        <div className="flex items-center gap-2 px-5 pt-4 pb-2"><h2 className="title flex-1 text-2xl">{title}</h2><IconBtn icon={X} label="Close" onClick={onClose} className="-mr-2" /></div>
         <div className="flex-1 overflow-y-auto overscroll-contain px-5 pb-5">{children}</div>
         {footer && <div className="border-t border-line px-5 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]">{footer}</div>}
       </div>
@@ -116,7 +116,7 @@ export function Scale5({ value, onChange, low, high, label }: { value: number | 
 }
 export const Bar = ({ value, max, tone = 'accent', label }: { value: number; max: number; tone?: 'accent' | 's1' | 's2' | 's3' | 'good'; label?: string }) => {
   const c = { accent: 'var(--accent)', s1: 'var(--s1)', s2: 'var(--s2)', s3: 'var(--s3)', good: 'var(--good)' }[tone]
-  return <div role="progressbar" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemax={Math.round(max)} aria-valuemin={0} className="h-2 overflow-hidden rounded-full" style={{ background: `color-mix(in oklab, ${c} 22%, var(--surface))` }}><div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${clamp((value / Math.max(max, 1)) * 100, 0, 100)}%`, background: c }} /></div>
+  return <div role="progressbar" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemax={Math.round(max)} aria-valuemin={0} className="h-2.5 overflow-hidden rounded-full" style={{ background: `color-mix(in oklab, ${c} 22%, var(--surface))` }}><div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${clamp((value / Math.max(max, 1)) * 100, 0, 100)}%`, background: c }} /></div>
 }
 export const Stat = ({ label, value, unit, sub }: { label: string; value: ReactNode; unit?: string; sub?: ReactNode }) => (
   <div className="min-w-0"><div className="text-sm text-ink2">{label}</div><div className="num text-2xl leading-tight">{value}{unit && <span className="ml-1 text-base text-ink2">{unit}</span>}</div>{sub && <div className="text-sm text-ink3">{sub}</div>}</div>)
@@ -129,7 +129,7 @@ export function Toaster() {
   const [t, set] = useState<T | null>(null)
   useEffect(() => { push = (x) => set({ ...x, id: Date.now() }) }, [])
   useEffect(() => { if (!t || t.sticky) return; const i = setTimeout(() => set(null), t.undo ? 7000 : 3000); return () => clearTimeout(i) }, [t])
-  return <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-24 z-[60] flex justify-center px-4">{t && <div key={t.id} className={'sheet-in pointer-events-auto flex min-h-12 max-w-md items-center gap-2 rounded-xl bg-ink py-1 pl-4 text-bg shadow-lg ' + (t.undo || t.sticky ? 'pr-2' : 'pr-4')}><span className="text-sm font-medium">{t.text}</span>{t.undo && <button className="min-h-10 rounded-lg px-3 text-sm font-bold underline" onClick={() => { t.undo!(); set(null) }}>{t.action}</button>}{t.sticky && <button aria-label="Dismiss" className="grid size-10 place-items-center" onClick={() => set(null)}><X size={18} /></button>}</div>}</div>
+  return <div aria-live="polite" className={cx('pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4', window.location.hash.startsWith('#/live') ? 'top-[calc(env(safe-area-inset-top)+4.75rem)]' : 'bottom-24')}>{t && <div key={t.id} className={'sheet-in pointer-events-auto flex min-h-12 max-w-md items-center gap-2 rounded-xl bg-ink py-1 pl-4 text-bg shadow-lg ' + (t.undo || t.sticky ? 'pr-2' : 'pr-4')}><span className="text-sm font-medium">{t.text}</span>{t.undo && <button className="min-h-10 rounded-lg px-3 text-sm font-bold underline" onClick={() => { t.undo!(); set(null) }}>{t.action}</button>}{t.sticky && <button aria-label="Dismiss" className="grid size-10 place-items-center" onClick={() => set(null)}><X size={18} /></button>}</div>}</div>
 }
 
 export class Boundary extends Component<{ children: ReactNode; onExport: () => void }, { err: Error | null }> {

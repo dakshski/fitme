@@ -3,23 +3,28 @@
 @import '@fontsource/barlow/500.css';
 @import '@fontsource/barlow/600.css';
 @import '@fontsource/barlow-condensed/600.css';
+@import '@fontsource/barlow-condensed/700.css';
 
 @custom-variant light (&:where([data-theme=light] *));
 
 :root {
-  --bg: #131116; --surface: #1c1a20; --raised: #28252e; --line: #35313c;
-  --ink: #f4f1f6; --ink2: #b1abba; --ink3: #918a9b;
-  --accent: #f5a524; --on-accent: #1d1303; --accent-text: #f7b748; --accent-soft: #3a2b12;
-  --good: #35c04c; --warn: #fbb315; --bad: #ff7b78; --bad-fill: #b9292b;
-  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --grid: #2e2a34;
+  --bg: #100d16; --surface: #1b1725; --raised: #2a2437; --line: #383046;
+  --ink: #f7f3fb; --ink2: #b9b0c6; --ink3: #978da6;
+  --accent: #ff7a48; --on-accent: #260b01; --accent-text: #ff986f; --accent-soft: #3d2019;
+  --good: #3fd07a; --warn: #ffc23d; --bad: #ff7f86; --bad-fill: #bd2a3d;
+  --s1: #4a9bff; --s2: #ff7a48; --s3: #17b890; --s4: #e0a100; --grid: #2f2840;
+  --m-push: #ff7a48; --m-pull: #5b9dff; --m-legs: #2fd0a0; --m-core: #ffc53d; --m-mix: #f0679e; --m-rest: #978da6;
+  --body-skin: #2f283d; --body-off: #443b56; --card-edge: inset 0 1px 0 rgb(255 255 255 / 0.05);
   color-scheme: dark;
 }
 [data-theme='light'] {
-  --bg: #f4f2f0; --surface: #ffffff; --raised: #ebe7e4; --line: #dcd7d3;
-  --ink: #1d1a20; --ink2: #57515e; --ink3: #6f6877;
-  --accent-text: #8a5200; --accent-soft: #fdebc8;
-  --good: #1b7d2c; --warn: #9a6500; --bad: #bd2527;
-  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --grid: #e7e3df;
+  --bg: #f5f1ee; --surface: #ffffff; --raised: #eee8e6; --line: #ded6d4;
+  --ink: #1e1728; --ink2: #574e63; --ink3: #6f6679;
+  --accent-text: #b43a0a; --accent-soft: #ffe4d8;
+  --good: #14793a; --warn: #946000; --bad: #bd2338;
+  --s1: #257de0; --s2: #ee6530; --s3: #00a383; --s4: #d99400; --grid: #ebe4e1;
+  --m-push: #ee5f2b; --m-pull: #2f74e0; --m-legs: #069a72; --m-core: #cf8a00; --m-mix: #d13b78; --m-rest: #857b90;
+  --body-skin: #e4dbd9; --body-off: #cfc4c4; --card-edge: 0 1px 2px rgb(60 30 40 / 0.05), 0 6px 20px rgb(60 30 40 / 0.05);
   color-scheme: light;
 }
 @theme inline {
@@ -37,6 +42,19 @@ button:disabled { cursor: not-allowed; }
 @layer base { input, select, textarea { font-size: 16px; } }
 input[type='number']::-webkit-inner-spin-button { display: none; }
 .num { font-family: var(--font-num); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.005em; }
+.title { font-family: var(--font-num); font-weight: 700; line-height: 1.05; text-wrap: balance; }
+.card { box-shadow: var(--card-edge); }
+/* Workout types keep one colour everywhere: push, pull, legs, core, mixed, rest. White text reads on all of them in both themes. */
+.hero { position: relative; overflow: hidden; color: #fff; border-radius: 1.75rem; }
+.hero-push { background: linear-gradient(140deg, #cf3f14, #a01f3c); }
+.hero-pull { background: linear-gradient(140deg, #2560cf, #1c3a8a); }
+.hero-legs { background: linear-gradient(140deg, #0a7a5c, #0b4b58); }
+.hero-core { background: linear-gradient(140deg, #9a5c00, #7c3110); }
+.hero-mix { background: linear-gradient(140deg, #c22a5e, #7a2060); }
+.hero-rest { background: linear-gradient(140deg, #4c4263, #2c2540); }
+.muscle-thumb { background: var(--raised); }
+@keyframes pop { 0% { transform: scale(0.7) } 60% { transform: scale(1.12) } }
+.pop { animation: pop 0.25s ease-out }
 .scroll-x { overflow-x: auto; scrollbar-width: none; }
 .scroll-x::-webkit-scrollbar { display: none; }
 @keyframes sheet-in { from { transform: translateY(24px); opacity: 0 } }

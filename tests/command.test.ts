@@ -83,4 +83,15 @@ describe('limits', () => {
     expect(JSON.stringify([ul, ppl])).toBe(before)
   })
   it('the coach still answers its own questions', () => { const c = { today, hour: 13, profile: profile(), calc: computeTargets(profile(), 60), workouts: [], foodLogs: [], body: [], recovery: [], plan: ul, exs, foods, settings: DEFAULT_SETTINGS }; expect(ask('What should I train today?', c).text).toContain('rest day') })
+  it('puts one kind of workout on named days, with different exercises when asked', () => {
+    const three = make('ppl', 3), before = JSON.stringify(three), w = (t: string, p = three) => ok(run(t, p)) // Mon Push, Wed Pull, Fri Legs
+    for (const t of ['different push on thursday', 'I will do a different push on monday then on thursday', 'push on monday and a different push on thursday', 'do a different push on Monday and Thursday']) {
+      const r = w(t), day = (i: number) => r.plan.days.find((d) => d.id === r.plan.schedule[i])!
+      expect(week(r.plan), t).toBe('Mon:Push A Wed:Pull Thu:Push B Fri:Legs'); expect(day(0).items).toEqual(three.days[0].items); expect(day(3).items[0].exerciseId).not.toBe(day(0).items[0].exerciseId)
+    }
+    expect(week(w('push on thursday').plan)).toBe('Mon:Push Wed:Pull Thu:Push Fri:Legs'); expect(week(w('do push on monday and thursday').plan)).toBe('Mon:Push Wed:Pull Thu:Push Fri:Legs')
+    expect(week(w('different push on friday').plan)).toBe('Mon:Push A Wed:Pull Fri:Push B'); expect(w('different push on friday').notes.join()).toContain('Legs is no longer in your week')
+    expect(week(w('different push on thursday', make('ppl', 5)).plan)).toBe('Mon:Push A Tue:Pull Wed:Legs Thu:Push B Sat:Pull'); expect(JSON.stringify(three)).toBe(before)
+    expect(run('should i do push on monday and thursday', three)).toBeNull()
+  })
 })

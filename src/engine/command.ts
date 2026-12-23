@@ -3,6 +3,7 @@ import { EXERCISES, muscleLabel, searchScore } from '../data/exercises'
 import { canDo, choices, itemFor, SPLITS, substitutes } from '../data/splits'
 import { DOW_LONG, plural, uid, weekday } from '../util'
 import { unitOf } from './training'
+import { varyRepeats } from './variants'
 
 // Turns a typed request ("move leg day to Friday") into a changed copy of a plan. Nothing is saved here:
 // the screen shows `lines` first and saves only when the person agrees. Works offline by matching words.
@@ -379,9 +380,35 @@ function volume(raw: string) {
   return { rest, any, only: any && !strip(rest.replace(/\b(to|for|and|with)\b/g, ' ')), apply: (i: PlanItem): PlanItem => ({ ...i, sets: sets ?? i.sets, repMin: reps?.[0] ?? i.repMin, repMax: reps?.[1] ?? i.repMax, restSec: pause ?? i.restSec }) }
 }
 
+const FILLER = /\b(i|i'll|i'm|will|would|like|want|need|please|coach|do|doing|have|make|put|add|schedule|be|to|on|and|then|also|a|an|the|my|for|with|of|in|it|is|version|versions|kind|type|exercises?|different|separate|another|second|unique|workouts?|sessions?|days?|each|every|week)\b/g
+const DIFFERENT = /\b(different|separate|another|second|unique)\b/
+/** "Push on Monday and a different push on Thursday": which weekdays one kind of workout is on, with its own exercises each time if asked. */
+function kindOnDays(raw: string, c: CommandCtx): Change | null {
+  if (!c.plan || /^(what|which|should|how|when|why|did|do i|am|is|are|does|where|who|can|could)\b/.test(raw)) return null
+  const named = daysIn(raw), differ = DIFFERENT.test(raw); if (!named.length) return null
+  const said = [...new Set(raw.replace(DAY_RE, ' ').replace(FILLER, ' ').replace(/[^a-z0-9&' ]/g, ' ').split(' ').filter(Boolean))].join(' '), base = (d: PlanDay) => d.name.replace(/ (?:[A-Z]|\d)$/, '')
+  if (!said || (named.length < 2 && !differ && !new RegExp(`^${said.replace(/[^a-z0-9& ]/g, '')}(?: days?| workout| session)? on \\w+$`).test(raw))) return null
+  const group = c.plan.days.filter((d) => d.items.length && [base(d).toLowerCase(), base(d).toLowerCase().replace(/s$/, '')].includes(said)); if (!group.length) return null
+  const was = Array.from({ length: 7 }, (_, i) => c.plan!.schedule[i] ?? null), next = [...was], ids = new Set(group.map((d) => d.id)), on = was.flatMap((id, i) => (id && ids.has(id) ? [i] : []))
+  // One weekday adds to the week, unless the workout is already on two days: then the later one moves.
+  const want = named.length > 1 ? named : on.includes(named[0]) ? on : [...(on.length > 1 ? on.slice(0, -1) : on), named[0]].sort((a, b) => a - b)
+  const freed = on.filter((i) => !want.includes(i)), pushed = want.filter((i) => !on.includes(i) && was[i]).map((i) => was[i])
+  for (const i of freed) next[i] = pushed.shift() ?? null
+  want.forEach((i, n) => { next[i] = (group[n] ?? group[0]).id })
+  let plan: Plan = { ...c.plan, schedule: next, days: c.plan.days.map((d) => ({ ...d, items: d.items.map((x) => ({ ...x })) })) }
+  if (differ) plan = varyRepeats(plan, c.exs, c.profile, c.lifts, group[0].id)
+  const at = (p: Plan, id: string | null) => p.days.find((d) => d.id === id)?.name ?? 'rest', lines = next.flatMap((_, i) => { const a = at(c.plan!, was[i]), b = at(plan, plan.schedule[i]); return a === b ? [] : [`${DOW_LONG[i]}: ${b}${a === 'rest' || b === 'rest' ? '' : ` instead of ${a}`}`] }), notes: string[] = []
+  for (const d of plan.days) if (!c.plan.days.some((x) => x.id === d.id)) lines.push(`${d.name}: ${d.items.map((x) => c.exs.get(x.exerciseId)?.name).join(', ')}`)
+  for (const id of new Set(pushed)) if (id && !plan.schedule.includes(id)) notes.push(`${at(plan, id)} is no longer in your week. It stays saved in the plan, so you can put it back on any day.`)
+  if (!differ && want.length > 1 && group.length === 1) notes.push(`Both days have the same exercises. Say "different ${said} on ${DOW_LONG[want[want.length - 1]]}" to change that.`)
+  return lines.length ? { kind: 'change', plan, lines, notes } : null
+}
+
 /** null means the text is not a request to change the plan. */
 export function command(text: string, c: CommandCtx): CommandResult | null {
-  const raw = clean(text, c.today); if (!raw || URGENT.test(raw) || !isCommand(raw.replace(/^(?:(?:please|hey|ok|coach)[ ,]+)+/, ''))) return null
+  const raw = clean(text, c.today); if (!raw || URGENT.test(raw)) return null
+  const kind = PAIN.test(raw) ? null : kindOnDays(raw, c); if (kind) return kind
+  if (!isCommand(raw.replace(/^(?:(?:please|hey|ok|coach)[ ,]+)+/, ''))) return null
   const parts = raw.split(new RegExp(`\\s*(?:;|\\.(?!\\d)|\\n|,? (?:and then|then|and also|but|because|so)\\b|,(?= ?(?:and )?(?:please )?(?:${VERB})\\b)| and (?=(?:${VERB})\\b))\\s*`)).map((x) => x.trim()).filter(Boolean)
   const pain = PAIN.test(raw), clauses = pain ? parts.filter((x) => !PAIN.test(x)) : parts; if (!clauses.length) return null
   if (!c.plan) return { kind: 'problem', text: 'You have no active plan yet. Choose one first, then I can change it for you.' }

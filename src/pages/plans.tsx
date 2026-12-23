@@ -8,18 +8,22 @@ import { dayMinutes, unitOf } from '../engine/training'
 import { useData } from '../store'
 import { clock, DOW, DOW_LONG, plural, uid, weekday } from '../util'
 import { back, go } from '../router'
+import { MuscleThumb } from '../ui/body'
+import { planWork, toneOf } from '../ui/hero'
+import { varyRepeats } from '../engine/variants'
 import { Btn, Card, Confirm, cx, Empty, Field, Group, H2, IconBtn, inputCls, List, Row, Screen, Sheet, Stepper, toast } from '../ui/kit'
 import { ChangeCard } from './change'
 import { ExercisePicker } from './exercises'
+import { VaryCard } from './vary'
 
 const savePlan = (p: Plan) => db.plans.put({ ...p, updatedAt: Date.now() })
 const copyDay = (d: PlanDay, name = `${d.name} copy`): PlanDay => ({ id: uid(), name, items: d.items.map((i) => ({ ...i, id: uid() })) })
 
 export function WeekStrip({ plan, onPick, doneDays }: { plan: Plan; onPick?: (i: number) => void; doneDays?: boolean[] }) {
-  const t = weekday(useData().today)
+  const { today, exs } = useData(), t = weekday(today)
   return <div className="grid grid-cols-7 gap-1.5">{plan.schedule.map((id, i) => {
-    const d = plan.days.find((x) => x.id === id), body = <><span className={cx('text-xs', i === t ? 'font-bold text-accent-text' : 'text-ink3')}>{DOW[i]}</span>
-      <span className={cx('grid h-14 w-full place-items-center rounded-xl px-0.5 text-center text-xs leading-tight font-medium break-words', doneDays?.[i] ? 'bg-accent text-on-accent' : d ? 'bg-raised' : 'text-ink3', i === t && !doneDays?.[i] && 'ring-2 ring-accent ring-inset')}>{doneDays?.[i] ? <Check size={20} aria-label="Done" /> : d ? d.name.replace(/&/g, '& ') : 'Rest'}</span></>
+    const d = plan.days.find((x) => x.id === id), c = d && `var(--m-${toneOf(planWork(d.items), exs)})`, body = <><span className={cx('text-xs', i === t ? 'font-bold text-accent-text' : 'text-ink3')}>{DOW[i]}</span>
+      <span style={doneDays?.[i] ? { background: c ?? 'var(--accent)' } : d ? { background: `color-mix(in oklab, ${c} 18%, var(--surface))` } : undefined} className={cx('grid h-14 w-full place-items-center rounded-2xl px-0.5 text-center text-xs leading-tight font-medium break-words', doneDays?.[i] ? 'text-[#1c0d14]' : d ? 'text-ink' : 'text-ink3', i === t && !doneDays?.[i] && 'ring-2 ring-accent ring-inset')}>{doneDays?.[i] ? <Check size={20} aria-label="Done" /> : d ? d.name.replace(/&/g, '& ') : 'Rest'}</span></>
     return onPick ? <button key={i} onClick={() => onPick(i)} aria-label={`${DOW_LONG[i]}: ${d?.name ?? 'rest'}. Change`} className="flex min-w-0 flex-col items-center gap-1">{body}</button> : <div key={i} className="flex min-w-0 flex-col items-center gap-1">{body}</div>
   })}</div>
 }
@@ -35,7 +39,7 @@ export function NewPlanSheet({ onClose }: { onClose: () => void }) {
     else if (plan) toast(`Plan added. ${plan.name} is still active`)
   }
   return <Sheet title="New plan" onClose={onClose}><p className="mb-1 text-sm text-ink2">{n ? `Built from the ${plural(n, 'exercise')} you picked. Muscles without a pick use your equipment.` : 'Ready-made splits use only the equipment in your profile.'} Everything can be edited{plan ? `, and ${plan.name} stays as it is` : ''}.</p>
-    <List>{SPLITS.map((s) => <Row key={s.id} title={s.name} sub={`${s.perWeek}. ${s.blurb}${s.id === best ? ` Suggested for ${profile.trainingDays} days a week.` : ''}`} onClick={() => void create(planFromTemplate(s, profile, all, settings.lifts))} />)}
+    <List>{SPLITS.map((s) => <Row key={s.id} title={s.name} sub={`${s.perWeek}. ${s.blurb}${s.id === best ? ` Suggested for ${profile.trainingDays} days a week.` : ''}`} onClick={() => void create(varyRepeats(planFromTemplate(s, profile, all, settings.lifts), exs, profile, settings.lifts))} />)}
       <Row title="Custom split" sub="Start with one empty day" onClick={() => { const d: PlanDay = { id: uid(), name: 'Day 1', items: [] }; void create({ id: uid(), name: 'My plan', split: 'custom', days: [d], schedule: [d.id, null, null, null, null, null, null], createdAt: Date.now(), updatedAt: Date.now() }) }} /></List></Sheet>
 }
 
@@ -60,7 +64,7 @@ export function PlanEdit({ id }: { id: string }) {
   return <Screen title={p.name} sub="Changes save automatically" backTo="/workout/plans">
     <Field label="Plan name"><input className={inputCls} defaultValue={p.name} maxLength={50} onChange={(e) => e.target.value.trim() && savePlan({ ...p, name: e.target.value.trim() })} /></Field>
     <Card><H2>Weekly schedule</H2><WeekStrip plan={p} onPick={setPick} /><p className="mt-3 text-sm text-ink3">Tap a day to change it.</p></Card>
-    <ChangeCard plan={p} />
+    <VaryCard plan={p} /><ChangeCard plan={p} />
     <Card className="py-2"><List>{p.days.map((d, i) => <div key={d.id} className="flex items-center"><Row title={d.name} sub={d.items.length ? `${plural(d.items.length, 'exercise')}: ${d.items.slice(0, 3).map((x) => exs.get(x.exerciseId)?.name).filter(Boolean).join(', ')}${d.items.length > 3 ? '…' : ''}` : 'No exercises yet'} to={`/plan/${p.id}/${d.id}`} />
       <IconBtn icon={Copy} label={`Duplicate ${d.name}`} onClick={() => { const days = [...p.days]; days.splice(i + 1, 0, copyDay(d)); void savePlan({ ...p, days }); toast('Day duplicated') }} /></div>)}</List>
       <Btn full className="my-3" icon={Plus} onClick={async () => { const d: PlanDay = { id: uid(), name: `Day ${p.days.length + 1}`, items: [] }; await savePlan({ ...p, days: [...p.days, d] }); go(`/plan/${p.id}/${d.id}`) }}>Add workout day</Btn></Card>
@@ -80,8 +84,8 @@ export function DayEdit({ planId, dayId }: { planId: string; dayId: string }) {
   return <Screen title={d.name} sub={d.items.length ? `About ${mins} min, ${d.items.reduce((a, i) => a + i.sets, 0)} sets` : undefined} backTo={`/plan/${p.id}`}>
     <Field label="Day name"><input className={inputCls} defaultValue={d.name} maxLength={40} onChange={(e) => e.target.value.trim() && save(d.items, e.target.value.trim())} /></Field>
     {!d.items.length && <Empty title="No exercises yet" text="Add the lifts for this day. Sets and reps are filled in for you." action={<Btn variant="primary" icon={Plus} onClick={() => setAdd(true)}>Add exercise</Btn>} />}
-    {d.items.map((i, n) => { const e = exs.get(i.exerciseId); return <Card key={i.id} className="flex items-center gap-1 py-2 pr-1">
-      <button className="min-h-12 min-w-0 flex-1 text-left" onClick={() => setEdit(i.id)}><span className="font-medium">{e?.name ?? 'Deleted exercise'}{e?.hidden ? ' (removed)' : ''}</span><span className="block text-sm text-ink2">{i.sets} × {i.repMin}-{i.repMax}{e?.timed ? ` ${unitOf(e)}` : ''}, rest {clock(i.restSec)}</span></button>
+    {d.items.map((i, n) => { const e = exs.get(i.exerciseId); return <Card key={i.id} className="flex items-center gap-1 py-2 pr-1 pl-3">
+      <button className="flex min-h-12 min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setEdit(i.id)}><MuscleThumb ex={e} muscle={e?.muscle} size={44} /><span className="min-w-0"><span className="font-medium">{e?.name ?? 'Deleted exercise'}{e?.hidden ? ' (removed)' : ''}</span><span className="block text-sm text-ink2">{i.sets} × {i.repMin}-{i.repMax}{e?.timed ? ` ${unitOf(e)}` : ''}, rest {clock(i.restSec)}</span></span></button>
       <IconBtn icon={ArrowUp} label="Move up" disabled={!n} onClick={() => move(n, -1)} /><IconBtn icon={ArrowDown} label="Move down" disabled={n === d.items.length - 1} onClick={() => move(n, 1)} className="-ml-2" /><IconBtn icon={MoreVertical} label={`Edit ${e?.name}`} onClick={() => setEdit(i.id)} className="-ml-2" /></Card> })}
     {d.items.length > 0 && <Btn icon={Plus} onClick={() => setAdd(true)}>Add exercise</Btn>}
     {p.days.length > 1 && <Btn variant="ghost" icon={Trash2} onClick={() => setDel(true)}>Delete this day</Btn>}
@@ -101,5 +105,5 @@ export function SwapList({ exerciseId, exclude, onClose, onPick }: { exerciseId:
   const { exs, profile } = useData(), ex = exs.get(exerciseId), [all, setAll] = useState(false)
   if (!ex || all) return <ExercisePicker title="Swap exercise" group={ex && groupOf(ex)} noSkips onClose={onClose} onPick={onPick} />
   const l = substitutes(ex, [...exs.values()], profile.equipment, exclude, profile).slice(0, 15), picked = new Set(profile.picks)
-  return <Sheet title={`Swap ${ex.name}`} onClose={onClose}><p className="text-sm text-ink2">Your own picks first, then the closest matches for {(ex.kind ? KIND_LABEL[ex.kind] : muscleLabel(ex.muscle)).toLowerCase()} with your equipment.</p><List>{l.map((e) => <Row key={e.id} title={e.name} sub={`${picked.has(e.id) ? 'You do this. ' : ''}${e.equipment.map(equipLabel).join(' + ')}, ${e.sets} × ${e.repMin}-${e.repMax}${e.timed ? ` ${unitOf(e)}` : ''}`} onClick={() => onPick(e)} />)}</List><Btn full className="mt-3" onClick={() => setAll(true)}>Browse all exercises</Btn></Sheet>
+  return <Sheet title={`Swap ${ex.name}`} onClose={onClose}><p className="text-sm text-ink2">Your own picks first, then the closest matches for {(ex.kind ? KIND_LABEL[ex.kind] : muscleLabel(ex.muscle)).toLowerCase()} with your equipment.</p><List>{l.map((e) => <Row key={e.id} lead={<MuscleThumb ex={e} size={40} />} title={e.name} sub={`${picked.has(e.id) ? 'You do this. ' : ''}${e.equipment.map(equipLabel).join(' + ')}, ${e.sets} × ${e.repMin}-${e.repMax}${e.timed ? ` ${unitOf(e)}` : ''}`} onClick={() => onPick(e)} />)}</List><Btn full className="mt-3" onClick={() => setAll(true)}>Browse all exercises</Btn></Sheet>
 }

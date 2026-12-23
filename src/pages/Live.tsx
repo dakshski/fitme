@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, Info, MoreHorizontal, Pause, Play, Plus, Timer, TrendingUp } from 'lucide-react'
+import { Check, ChevronDown, Info, ListChecks, MoreHorizontal, Pause, Play, Plus, Timer, TrendingUp } from 'lucide-react'
 import { db } from '../db/db'
 import type { Exercise, SetEntry, Settings, Workout, WorkoutExercise } from '../db/types'
 import { useData } from '../store'
-import { buildWorkoutExercise, durationSec, e1rm, exerciseHistory, exerciseVolume, incrementFor, load, newSet, suggest, unitOf, workoutVolume, workSets, type Session } from '../engine/training'
+import { buildWorkoutExercise, dayMinutes, durationSec, e1rm, exerciseHistory, exerciseVolume, incrementFor, load, newSet, suggest, unitOf, workoutVolume, workSets, type Session } from '../engine/training'
+import { isDone, needs, started, tickAll, tickedTogether, untick } from '../engine/variants'
 import { itemFor } from '../data/splits'
 import { clock, kg, num, plural, relDay, round } from '../util'
-import { back, go } from '../router'
+import { back, go, openSheet } from '../router'
 import { Btn, Confirm, cx, Field, Group, IconBtn, inputCls, List, Row, Screen, Seg, Sheet, Stepper, toast, Empty } from '../ui/kit'
 import { ExercisePicker, HowTo } from './exercises'
+import { MuscleThumb } from '../ui/body'
+import { ExerciseCard, setsText } from './live-list'
 import { SwapList } from './plans'
 import { finishWorkout } from './workout-actions'
 
@@ -84,10 +87,14 @@ export default function Live() {
   return <Session0 key={first.id} initial={first} />
 }
 
+/** Puts the timer view on the Android back stack, so back returns to the checklist. */
+function BackTo({ close }: { close: () => void }) { const cb = useRef(close); cb.current = close; useEffect(() => openSheet(() => cb.current()), []); return null }
+
 function Session0({ initial }: { initial: Workout }) {
   const { settings, exs, workouts, today } = useData()
   const [w, setW] = useState(initial), [ei, setEi] = useState(() => Math.max(0, initial.exercises.findIndex((e) => !e.skipped && e.sets.some((s) => !s.done && !s.skipped)))), [sel, setSel] = useState<string | null>(null)
   const [sheet, setSheet] = useState<null | 'add' | 'menu' | 'swap' | 'info' | 'set' | 'finish' | 'discard'>(null), [rest, setRest] = useRest(settings)
+  const [view, setView] = useState<'list' | 'focus'>('list'), [open, setOpen] = useState<string | null>(() => initial.exercises.find((e) => !e.skipped && !isDone(e))?.id ?? null), [mins, setMins] = useState<number | null>(null)
   useWakeLock(settings.keepAwake && w.status === 'active')
 
   useEffect(() => { document.getElementById(`chip-${ei}`)?.scrollIntoView({ block: 'nearest', inline: 'center' }) }, [ei])
@@ -100,17 +107,17 @@ function Session0({ initial }: { initial: Workout }) {
   const hist = useMemo(() => (we ? exerciseHistory(we.exerciseId, workouts, ex) : []), [we?.exerciseId, workouts, ex]), last: Session | undefined = hist[hist.length - 1]
   const sug = useMemo(() => (we && ex ? suggest(ex, we.target, hist, settings.increments, { today, readiness: w.readiness?.score }) : null), [we?.exerciseId, hist, ex])
   const cur = we?.sets.find((s) => s.id === sel) ?? we?.sets.find((s) => !s.done && !s.skipped)
-  const patchEx = (f: (e: WorkoutExercise) => WorkoutExercise) => setW((o) => ({ ...o, exercises: o.exercises.map((e) => (e.id === we?.id ? f(e) : e)) }))
+  const patchAt = (id: string | undefined, f: (e: WorkoutExercise) => WorkoutExercise) => setW((o) => ({ ...o, exercises: o.exercises.map((e) => (e.id === id ? f(e) : e)) })), patchEx = (f: (e: WorkoutExercise) => WorkoutExercise) => patchAt(we?.id, f)
   const patchSet = (id: string, p: Partial<SetEntry>) => patchEx((e) => ({ ...e, sets: e.sets.map((s) => (s.id === id ? { ...s, ...p } : s)) }))
   const jump = (i: number) => { setEi(i); setSel(null); document.getElementById('live-scroll')?.scrollTo(0, 0) }
   const prevFor = (s: SetEntry) => { if (!we || s.kind === 'warmup') return undefined; return last?.sets[we.sets.filter((x) => x.kind === 'work').indexOf(s)] }
 
+  const gapAt = (now: number) => { const p = Math.max(0, ...w.exercises.flatMap((e) => e.sets.map((s) => s.doneAt ?? 0))); return p ? Math.round((now - p) / 1000) : 0 }
   const log = () => {
     if (!we || !cur) return
     if (cur.reps < 1) { toast(ex?.timed ? `Enter the ${ex.minutes ? 'minutes' : 'seconds'} first` : 'Enter your reps first'); return }
-    const now = Date.now()
-    if (cur.done) { patchSet(cur.id, {}); setSel(null); toast('Set updated'); return }
-    const prevDone = Math.max(0, ...w.exercises.flatMap((e) => e.sets.map((s) => s.doneAt ?? 0))), gap = prevDone ? Math.round((now - prevDone) / 1000) : 0
+    if (cur.done) { setSel(null); toast('Set updated'); return }
+    const now = Date.now(), gap = gapAt(now)
     patchEx((e) => { const i = e.sets.findIndex((s) => s.id === cur.id); return { ...e, skipped: false, sets: e.sets.map((s, n) => (n === i ? { ...s, done: true, skipped: false, doneAt: now, restSec: gap > 0 && gap < 1200 ? gap : null } : !last && n > i && !s.done && s.kind === cur.kind ? { ...s, reps: cur.reps } : s)) } })
     setSel(null); navigator.vibrate?.(30)
     if (settings.autoTimer && we.target.restSec > 0) setRest({ end: now + we.target.restSec * 1000, total: we.target.restSec })
@@ -118,19 +125,65 @@ function Session0({ initial }: { initial: Workout }) {
   /** A new weight carries over to the remaining sets that were planned at the old one. */
   const setKg = (v: number) => { if (!cur) return; const old = cur.kg, id = cur.id; patchEx((e) => { const i = e.sets.findIndex((s) => s.id === id); return { ...e, sets: e.sets.map((s, n) => (n === i || (n > i && !cur.done && !s.done && s.kind === cur.kind && s.kg === old) ? { ...s, kg: v } : s)) } }) }
   const addSet = (kind: SetEntry['kind']) => patchEx((e) => { const l = e.sets.filter((s) => s.kind === 'work').at(-1); const s = kind === 'warmup' ? newSet(round((l?.kg ?? 0) * 0.5 / 2.5) * 2.5, 8, 'warmup') : newSet(l?.kg ?? 0, l?.reps ?? e.target.repMin); const at = kind === 'warmup' ? e.sets.findIndex((x) => x.kind === 'work' || !x.done) : e.sets.length; const sets = [...e.sets]; sets.splice(at < 0 ? 0 : at, 0, s); return { ...e, sets } })
-  const addExercise = (e: Exercise) => { const it = itemFor(e, e.sets, settings.lifts), n = buildWorkoutExercise(e, it, suggest(e, it, exerciseHistory(e.id, workouts, e), settings.increments, { today, readiness: w.readiness?.score })); setW((o) => ({ ...o, exercises: [...o.exercises, n] })); setEi(w.exercises.length); setSel(null); setSheet(null) }
-  const swap = (e: Exercise) => { if (!we) return; const it = itemFor(e, e.kind ? e.sets : we.target.sets, settings.lifts), n = buildWorkoutExercise(e, it, suggest(e, it, exerciseHistory(e.id, workouts, e), settings.increments, { today, readiness: w.readiness?.score })), kept = workSets(we).length > 0; setW((o) => ({ ...o, exercises: o.exercises.flatMap((x) => (x.id === we.id ? (kept ? [{ ...x, sets: x.sets.filter((s) => s.done) }, n] : [n]) : [x])) })); if (kept) setEi(ei + 1); setSel(null); setSheet(null); toast(`Swapped to ${e.name}`) }
+  const build = (e: Exercise, sets: number) => { const it = itemFor(e, sets, settings.lifts); return buildWorkoutExercise(e, it, suggest(e, it, exerciseHistory(e.id, workouts, e), settings.increments, { today, readiness: w.readiness?.score })) }
+  const addExercise = (e: Exercise) => { const n = build(e, e.sets); setW((o) => ({ ...o, exercises: [...o.exercises, n] })); setEi(w.exercises.length); setOpen(n.id); setSel(null); setSheet(null); show(n.id) }
+  /** Sets logged one at a time are kept beside the new exercise. Sets ticked in one go were a correction, so they are replaced. */
+  const swap = (e: Exercise) => { if (we) swapAt(we, ei, e) }
+  const swapAt = (we: WorkoutExercise, ei: number, e: Exercise) => {
+    const old = w, n = { ...build(e, e.kind ? e.sets : we.target.sets), from: we.from ?? we.exerciseId }, kept = started(we) && !tickedTogether(we)
+    if (n.from === e.id) delete (n as WorkoutExercise).from
+    setW((o) => ({ ...o, exercises: o.exercises.flatMap((x) => (x.id === we.id ? (kept ? [{ ...x, sets: x.sets.filter((s) => s.done) }, n] : [n]) : [x])) }))
+    if (kept) setEi(ei + 1); setOpen(n.id); setSel(null); setSheet(null); toast(kept ? `${e.name} added. Your ${we.name.toLowerCase()} sets are kept` : `Switched to ${e.name}`, () => { setW(old); setEi(ei); setOpen(we.id) })
+  }
+  const show = (id: string) => setTimeout(() => document.getElementById(`ex-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60)
+  // Ticking in the checklist: the numbers on the card are what gets saved.
+  const tick = (e: WorkoutExercise) => {
+    if (isDone(e)) { const old = e; patchAt(e.id, untick); if (!tickedTogether(e)) toast('Marked as not done', () => patchAt(old.id, () => old)); return }
+    const x = exs.get(e.exerciseId), miss = needs(e, x)
+    if (miss) { setOpen(e.id); show(e.id); toast(miss === 'kg' ? 'Add the weight you used first' : `Add your ${unitOf(x) === 'reps' ? 'reps' : unitOf(x) === 'min' ? 'minutes' : 'seconds'} first`); setTimeout(() => document.querySelector<HTMLInputElement>(`#ex-${e.id} input[aria-label*="${miss === 'kg' ? 'weight' : unitOf(x)}"]`)?.focus(), 80); return }
+    patchAt(e.id, (y) => tickAll(y)); navigator.vibrate?.(30); if (open === e.id) setOpen(null)
+  }
+  const tickSet = (e: WorkoutExercise, id: string) => {
+    const s = e.sets.find((y) => y.id === id)!, now = Date.now(), gap = gapAt(now)
+    if (s.done) { patchAt(e.id, (y) => ({ ...y, sets: y.sets.map((z) => (z.id === id ? { ...z, done: false, doneAt: null, restSec: null } : z)) })); return }
+    const miss = needs({ ...e, sets: [{ ...s, kind: 'work', skipped: false }] }, exs.get(e.exerciseId)); if (miss) { toast(miss === 'kg' ? 'Add the weight you used first' : 'Enter a number for this set first'); return }
+    patchAt(e.id, (y) => ({ ...y, skipped: false, sets: y.sets.map((z) => (z.id === id ? { ...z, done: true, skipped: false, doneAt: now, restSec: gap > 0 && gap < 1200 ? gap : null } : z)) })); navigator.vibrate?.(30)
+    if (settings.autoTimer && e.target.restSec > 0 && e.sets.some((y) => y.id !== id && !y.done && !y.skipped)) setRest({ end: now + e.target.restSec * 1000, total: e.target.restSec })
+  }
   const pause = () => setW((o) => ({ ...o, status: 'paused', pausedAt: Date.now() }))
   const resume = () => setW((o) => ({ ...o, status: 'active', pausedMs: o.pausedMs + (o.pausedAt ? Date.now() - o.pausedAt : 0), pausedAt: null }))
-  const finish = async () => { closed.current = true; setRest(null); const c = await finishWorkout(w); go(`/history/${c.id}?new`, true) }
+  const did = w.exercises.filter(started), left = w.exercises.filter((e) => !started(e)), doneN = w.exercises.filter(isDone).length
+  // Ticked off after training: the clock says nothing useful, so ask how long it took.
+  const guess = Math.max(5, Math.round(dayMinutes(did.map((e) => ({ id: e.id, exerciseId: e.exerciseId, ...e.target, sets: workSets(e).length })), exs) / 5) * 5), quick = did.length > 0 && durationSec(w) < Math.min(600, guess * 20)
+  const finish = async () => { closed.current = true; setRest(null); const c = await finishWorkout(quick ? { ...w, startedAt: Date.now() - (mins ?? guess) * 60000, pausedMs: 0, pausedAt: null } : w); go(`/history/${c.id}?new`, true) }
   const discard = async () => { closed.current = true; setRest(null); await db.workouts.delete(w.id); go('/workout', true); toast('Workout discarded', () => { void db.workouts.put(w) }) }
 
   const done = w.exercises.reduce((a, e) => a + workSets(e).length, 0), planned = w.exercises.reduce((a, e) => a + e.sets.filter((s) => s.kind === 'work').length, 0)
   const nextI = w.exercises.findIndex((e, i) => i !== ei && !e.skipped && e.sets.some((s) => !s.done && !s.skipped)), vol = we ? round(exerciseVolume(we, ex, w.bodyweight)) : 0
   const step = ex ? Math.min(incrementFor(ex, settings.increments, 0), ex.equipment.includes('machine') || ex.equipment.includes('cable') ? 5 : 2.5) : 2.5, est = ex && cur && !ex.timed && !ex.noMax && !ex.kind ? e1rm(load(ex, cur, w.bodyweight), cur.reps) : null
 
-  return <div className="mx-auto flex h-dvh max-w-xl flex-col">
-    <header className="flex items-center gap-1 border-b border-line px-2 pt-[max(env(safe-area-inset-top),0.25rem)] pb-1"><IconBtn icon={ChevronDown} label="Minimise workout" onClick={() => back('/workout')} />
+  const actions = (e: WorkoutExercise, i: number) => ({
+    toggle: () => { setOpen(open === e.id ? null : e.id); if (open !== e.id) show(e.id) }, tick: () => tick(e), tickSet: (id: string) => tickSet(e, id),
+    patchSets: (ids: string[], p: Partial<SetEntry>) => patchAt(e.id, (x) => ({ ...x, sets: x.sets.map((s) => (ids.includes(s.id) ? { ...s, ...p } : s)) })),
+    addSet: () => patchAt(e.id, (x) => { const l = x.sets.filter((s) => s.kind === 'work').at(-1); return { ...x, sets: [...x.sets, newSet(l?.kg ?? 0, l?.reps ?? x.target.repMin)] } }),
+    dropSet: () => { const old = e; patchAt(e.id, (x) => ({ ...x, sets: x.sets.slice(0, -1) })); if (e.sets.at(-1)?.done) toast('Set removed', () => patchAt(old.id, () => old)) },
+    pick: (x: Exercise) => { setEi(i); swapAt(e, i, x) }, other: () => { setEi(i); setSheet('swap') }, focus: () => { jump(i); setView('focus') }, menu: () => { setEi(i); setSheet('menu') },
+  })
+  const list = <div className="mx-auto flex h-dvh max-w-xl flex-col">
+    <header className="px-2 pt-[max(env(safe-area-inset-top),0.5rem)] pb-3"><div className="flex items-center gap-1"><IconBtn icon={ChevronDown} label="Minimise workout" onClick={() => back('/workout')} />
+      <div className="min-w-0 flex-1"><h1 className="title truncate text-2xl">{w.name}</h1><div className="text-sm text-ink2 tabular-nums">{doneN} of {w.exercises.length} done · <Elapsed w={w} /></div></div>
+      <IconBtn icon={w.status === 'paused' ? Play : Pause} label={w.status === 'paused' ? 'Resume' : 'Pause'} onClick={w.status === 'paused' ? resume : pause} /></div>
+      <div className="mt-2 flex gap-1 px-2" aria-hidden>{w.exercises.map((e) => <span key={e.id} className={cx('h-1.5 flex-1 rounded-full transition-colors', isDone(e) ? 'bg-good' : started(e) ? 'bg-accent' : 'bg-raised')} />)}</div></header>
+    <div id="live-scroll" className="flex-1 overflow-y-auto px-3 pt-1 pb-6"><div className="flex flex-col gap-3">
+      {w.exercises.length ? <p className="px-1 text-sm text-ink2">Tick what you did, in any order. Leave out the rest.</p> : <Empty title="No exercises yet" text="Add the first exercise, then tick it when you're done." />}
+      {w.exercises.map((e, i) => <ExerciseCard key={e.id} we={e} w={w} open={open === e.id} act={actions(e, i)} />)}
+      <Btn full icon={Plus} variant={w.exercises.length ? 'soft' : 'primary'} onClick={() => setSheet('add')}>Add exercise</Btn></div></div>
+    <div className="flex flex-col gap-2.5 rounded-t-3xl bg-surface px-4 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] shadow-[0_-8px_24px_rgb(0_0_0/0.18)]">{rest && <RestBar rest={rest} set={setRest} />}
+      {w.status === 'paused' ? <Btn size="lg" full variant="primary" icon={Play} onClick={resume}>Resume workout</Btn> : <Btn size="lg" full variant={did.length ? 'primary' : 'soft'} onClick={() => setSheet('finish')}>{did.length ? `Finish with ${plural(did.length, 'exercise')}` : 'Finish'}</Btn>}</div>
+  </div>
+
+  return <>{view === 'list' ? list : <div className="mx-auto flex h-dvh max-w-xl flex-col"><BackTo close={() => setView('list')} />
+    <header className="flex items-center gap-1 border-b border-line px-2 pt-[max(env(safe-area-inset-top),0.25rem)] pb-1"><IconBtn icon={ListChecks} label="Back to the checklist" onClick={() => { if (we) setOpen(we.id); setView('list') }} />
       <div className="min-w-0 flex-1"><div className="truncate font-semibold">{w.name}</div><div className="text-sm text-ink2 tabular-nums"><Elapsed w={w} /> · {done}/{planned} sets · {num(workoutVolume(w, exs))} kg</div></div>
       <IconBtn icon={w.status === 'paused' ? Play : Pause} label={w.status === 'paused' ? 'Resume' : 'Pause'} onClick={w.status === 'paused' ? resume : pause} /><Btn size="sm" variant="primary" onClick={() => setSheet('finish')}>Finish</Btn></header>
     <nav aria-label="Exercises" className="scroll-x flex shrink-0 gap-2 px-4 py-2.5">{w.exercises.map((e, i) => { const all = e.sets.length > 0 && e.sets.every((s) => s.done || s.skipped); return <button key={e.id} id={`chip-${i}`} aria-current={i === ei} onClick={() => jump(i)} className={cx('flex min-h-10 max-w-44 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium', i === ei ? 'bg-ink text-bg' : 'bg-surface text-ink2', e.skipped && 'line-through')}>{all && !e.skipped && <Check size={15} className="shrink-0" aria-label="Done" />}<span className="truncate">{e.name}</span></button> })}<button aria-label="Add exercise" onClick={() => setSheet('add')} className="grid size-10 shrink-0 place-items-center rounded-full bg-surface"><Plus size={18} /></button></nav>
@@ -156,6 +209,7 @@ function Session0({ initial }: { initial: Workout }) {
           {cur.kind === 'work' && !ex?.kind && <div role="radiogroup" aria-label="Reps in reserve" className="flex items-center gap-1.5"><span className="w-14 shrink-0 text-xs leading-tight text-ink2">Reps in reserve</span>{[0, 1, 2, 3, 4].map((n) => <button key={n} role="radio" aria-checked={cur.rir === n} aria-label={`${n} in reserve, RPE ${10 - n}`} onClick={() => patchSet(cur.id, cur.rir === n ? { rir: null, rpe: null } : { rir: n, rpe: 10 - n })} className={cx('num h-11 flex-1 rounded-xl text-lg', cur.rir === n ? 'bg-ink text-bg' : 'bg-raised')}>{n}{n === 4 && '+'}</button>)}</div>}
           <div className="flex gap-2"><Btn size="lg" full variant="primary" icon={Check} onClick={log}>{cur.done ? 'Update set' : cur.kind === 'warmup' ? 'Log warm-up' : `Log set ${we.sets.filter((s) => s.kind === 'work').indexOf(cur) + 1}`}</Btn><Btn size="lg" aria-label="Set options" onClick={() => setSheet('set')}><MoreHorizontal size={22} /></Btn></div>{est && <p className="-mt-1 text-center text-xs text-ink3">About {kg(est)} kg estimated 1RM</p>}</>}
       </div></>}
+    </div>}
 
     {sheet === 'add' && <ExercisePicker onClose={() => setSheet(null)} onPick={addExercise} />}
     {sheet === 'info' && ex && <Sheet title={ex.name} onClose={() => setSheet(null)}><HowTo ex={ex} /></Sheet>}
@@ -169,8 +223,11 @@ function Session0({ initial }: { initial: Workout }) {
       <Group label="RPE (rate of perceived exertion)" hint={cur.rpe === null ? '10 means nothing left. 8 means about 2 reps left.' : `About ${kg(10 - cur.rpe)} reps left`}><Stepper label="RPE" value={cur.rpe ?? 8} step={0.5} min={1} max={10} onChange={(rpe) => patchSet(cur.id, { rpe, rir: round(10 - rpe, 1) })} /></Group>
       <Field label="Set note"><input className={inputCls} value={cur.note ?? ''} onChange={(e) => patchSet(cur.id, { note: e.target.value })} /></Field>
       <div className="flex gap-3">{!cur.done && <Btn full onClick={() => { patchSet(cur.id, { skipped: true }); setSel(null); setSheet(null) }}>Skip set</Btn>}{cur.done && <Btn full onClick={() => { patchSet(cur.id, { done: false, doneAt: null }); setSheet(null) }}>Mark not done</Btn>}<Btn full variant="danger" onClick={() => { const s = cur; patchEx((e) => ({ ...e, sets: e.sets.filter((x) => x.id !== s.id) })); setSel(null); setSheet(null); const id = we!.id; toast('Set deleted', () => setW((o) => ({ ...o, exercises: o.exercises.map((e) => (e.id === id ? { ...e, sets: [...e.sets, s] } : e)) }))) }}>Delete set</Btn></div></div></Sheet>}
-    {sheet === 'finish' && <Sheet title={done ? 'Finish workout?' : 'Nothing logged yet'} onClose={() => setSheet(null)} footer={<div className="grid gap-2">{done > 0 && <Btn size="lg" full variant="primary" onClick={finish}>Save workout</Btn>}<Btn full variant="ghost" onClick={() => setSheet('discard')}>Discard workout</Btn></div>}>
-      <p className="text-ink2">{done ? `${plural(done, 'set')} logged in ${clock(durationSec(w))}, ${num(workoutVolume(w, exs))} kg volume.${done < planned ? ` ${plural(planned - done, 'planned set')} not done. It will be saved as a partial workout.` : ''}` : 'Log at least one set to save this workout, or discard it.'}</p>{done > 0 && <div className="mt-4"><Field label="Workout notes"><textarea rows={3} className={`${inputCls} h-auto py-3`} value={w.notes} onChange={(e) => setW({ ...w, notes: e.target.value })} /></Field></div>}</Sheet>}
+    {sheet === 'finish' && <Sheet title={done ? 'Finish workout?' : 'Nothing ticked yet'} onClose={() => setSheet(null)} footer={<div className="grid gap-2">{done > 0 && <Btn size="lg" full variant="primary" onClick={finish}>Save workout</Btn>}<Btn full variant="ghost" onClick={() => setSheet('discard')}>Discard workout</Btn></div>}>
+      {done ? <div className="flex flex-col gap-4"><List>{did.map((e) => <Row key={e.id} lead={<MuscleThumb ex={exs.get(e.exerciseId)} muscle={exs.get(e.exerciseId)?.muscle} size={40} />} title={e.name} sub={setsText(workSets(e), exs.get(e.exerciseId)) || 'Warm-up only'} />)}</List>
+        {left.length > 0 && <p className="text-sm text-ink2">Not ticked, so not saved: {left.map((e) => e.name).join(', ')}. That's fine, your plan stays the same.</p>}
+        {quick && <Group label="About how long did you train? (min)"><Stepper label="Minutes trained" dp={0} step={5} min={5} max={300} value={mins ?? guess} onChange={setMins} /></Group>}
+        <Field label="Workout notes"><textarea rows={2} className={`${inputCls} h-auto py-3`} value={w.notes} onChange={(e) => setW({ ...w, notes: e.target.value })} /></Field></div> : <p className="text-ink2">Tick at least one exercise to save this workout, or discard it.</p>}</Sheet>}
     {sheet === 'discard' && <Confirm title="Discard this workout?" text={done ? `${plural(done, 'logged set')} will be removed from this phone.` : 'Nothing has been logged.'} yes="Discard" onClose={() => setSheet(null)} onYes={discard} />}
-  </div>
+  </>
 }

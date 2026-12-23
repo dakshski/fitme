@@ -58,6 +58,8 @@ export interface WorkoutExercise {
   sets: SetEntry[]; notes: string; skipped?: boolean
   /** false when the lifter says form broke down: blocks weight increases. */
   formOk: boolean
+  /** The planned exercise this one replaced, so switching back is one tap. */
+  from?: string
 }
 export interface Readiness { sleep: number; energy: number; soreness: number; score: number }
 export interface Workout {

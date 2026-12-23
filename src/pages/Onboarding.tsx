@@ -4,6 +4,7 @@ import type { Profile } from '../db/types'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { parseBackup, restoreBackup, snapDb } from '../db/backup'
 import { EXERCISES } from '../data/exercises'
+import { varyRepeats } from '../engine/variants'
 import { planFromTemplate, recommendSplit, SPLITS } from '../data/splits'
 import { computeTargets } from '../engine/nutrition'
 import { dayKey, num, round } from '../util'
@@ -21,7 +22,7 @@ export default function Onboarding() {
   const chosen = split ?? recommendSplit(d.trainingDays, d.experience)
   const finish = async () => {
     setBusy(true)
-    const p = { ...d, startWeightKg: d.weightKg, createdAt: Date.now(), updatedAt: Date.now() } as Profile, plan = planFromTemplate(SPLITS.find((s) => s.id === chosen)!, p, EXERCISES)
+    const p = { ...d, startWeightKg: d.weightKg, createdAt: Date.now(), updatedAt: Date.now() } as Profile, plan = varyRepeats(planFromTemplate(SPLITS.find((s) => s.id === chosen)!, p, EXERCISES), new Map(EXERCISES.map((e) => [e.id, e])), p)
     await db.transaction('rw', [db.profile, db.plans, db.kv, db.bodyLogs], async () => {
       await db.plans.put(plan); await saveSettings({ activePlanId: plan.id }); await db.bodyLogs.put({ date: dayKey(), weight: p.weightKg }); await db.profile.put(p)
     })

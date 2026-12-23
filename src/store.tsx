@@ -54,7 +54,7 @@ export function DataProvider({ children, loading, onboarding }: { children: Reac
   useEffect(() => {
     const t = settings?.theme ?? 'dark'
     document.documentElement.dataset.theme = t
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'dark' ? '#131116' : '#f4f2f0')
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'dark' ? '#100d16' : '#f5f1ee')
   }, [settings?.theme])
 
   if (profile === null) return <>{onboarding}</>

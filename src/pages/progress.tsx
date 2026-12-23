@@ -12,6 +12,8 @@ import { useData } from '../store'
 import { addDays, daysBetween, fmtDate, fromKey, kg, lastDays, mean, num, plural, relDay, round, uid, weekStart } from '../util'
 import { go } from '../router'
 import { Bar, Btn, Card, Chip, Confirm, Empty, Field, Group, H2, IconBtn, inputCls, List, NumInput, Row, Scale5, Screen, Seg, Sheet, Stat, Stepper, toast, Toggle } from '../ui/kit'
+import { BodyMap } from '../ui/body'
+import { muscleHeat } from './workout'
 import { BarChart, LineChart, RangeBars } from '../ui/charts'
 import { StrengthChart } from '../ui/StrengthChart'
 import { InsightCard } from './coach'
@@ -105,6 +107,7 @@ function MuscleTab() {
   const trend = Array.from({ length: 8 }, (_, i) => addDays(weekStart(today), -7 * (7 - i))).map((w) => ({ w, v: weeklyMuscleSets(workouts, exs, w)[m]?.sets ?? 0 })), total = MUSCLES.reduce((a, x) => a + (s[x.id]?.direct ?? 0), 0)
   if (!workouts.length) return <Empty title="No workouts yet" text="Finish a workout to see how your sets are spread across muscles." action={<Btn variant="primary" onClick={() => go('/workout')}>Go to Workout</Btn>} />
   return <><Seg label="Week" value={off} onChange={setOff} options={[{ id: 0, label: 'This week' }, { id: 1, label: 'Last week' }, { id: 2, label: '2 weeks ago' }]} />
+    <Card><H2>Muscles trained</H2><BodyMap heat={muscleHeat(workouts, exs, wk, profile.experience)} label="Front and back of the body. Brighter muscles had more sets." className="mx-auto h-72" /><p className="mt-3 text-center text-sm text-ink2">Full colour means enough sets for the week.</p></Card>
     <Card><H2>Sets per muscle</H2><RangeBars unit="sets" range={range} rows={MUSCLES.map((x) => ({ label: x.label, value: s[x.id]?.sets ?? 0, note: s[x.id]?.days ? `${s[x.id].days}× a week` : undefined }))} /><p className="mt-3 text-sm text-ink3">Main muscles count as 1 set, supporting muscles as half. The range is a guide for your level. More is only better while you recover and progress. Arms, neck and forearms often need less.</p></Card>
     {total > 0 && <Card><H2>Where your sets go</H2><List>{MUSCLES.filter((x) => s[x.id]?.direct).sort((a, b) => s[b.id].direct - s[a.id].direct).map((x) => <div key={x.id} className="flex justify-between py-2"><span>{x.label}</span><span className="text-ink2 tabular-nums">{s[x.id].direct} sets, {Math.round((s[x.id].direct / total) * 100)}%</span></div>)}</List></Card>}
     <Card><H2>Eight-week trend</H2><select aria-label="Muscle" className={`${inputCls} mb-3`} value={m} onChange={(e) => setM(e.target.value as Muscle)}>{MUSCLES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select><BarChart name="Sets" title={`Weekly sets for ${muscleLabel(m)}`} unit="sets" labels={trend.map((t) => fmtDate(t.w))} values={trend.map((t) => t.v)} refLine={{ value: range[0], label: `Useful minimum ${range[0]}` }} /></Card></>
